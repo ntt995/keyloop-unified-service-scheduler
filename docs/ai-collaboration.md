@@ -38,6 +38,12 @@ Corrections go in a new entry that references the old one.
 | 2026-11-28 | 2 | ADR 0005 accepted: per-dealership lock plus exclusion constraints, with the lock protocol | Human | Entry 4 |
 | 2026-11-28 | 2 | ADR 0006 accepted: container images and Docker Compose | Human | Entry 4 |
 | 2026-11-28 | 2 | Phase 2 complete; move to Phase 3 (detailed design), starting with the data-access library ADR | Human (AI recommended order) | Entry 5 |
+| 2026-11-28 | 3 | Data access: Dapper + DbUp over Npgsql, not EF Core (ADR 0007 drafted as Proposed) | Human (AI recommended EF Core) | Entry 5 |
+| 2026-11-28 | 3 | Migrations run by a one-shot Compose job, not at app startup | Human (AI recommended startup) | Entry 5 |
+| 2026-11-28 | 3 | Double violation (key + vehicle): key-reuse error wins; ADR 0005's mapping narrowed inside ADR 0007 (no superseding ADR); `architecture.md` §3.2 amended | Human (raised the issue; AI recommended recording it this way) | Entry 5 |
+| 2026-11-28 | 3 | Lock timeout mandatory in ADR 0007 (rule 2a): required config, transaction-scoped, less than Command and HTTP timeouts; pool sized with it in the concurrency step | Human (raised the issue) | Entry 5 |
+| 2026-11-28 | 3 | Lock timeout applied with `SET LOCAL` (not `set_config`); `55P03` → retryable busy response with explicit rollback and connection release; contention/timeout integration test | Human | Entry 5 |
+| 2026-11-28 | 3 | ADR 0007 accepted: Dapper over Npgsql 10.0.4, DbUp migrations in a one-shot Compose job, separate DB roles | Human | Entry 5 |
 
 ---
 
@@ -311,3 +317,98 @@ template placeholder). Mermaid diagrams were not rendered.
   contains this entry". It is committed at the start of Phase 3. Commit `dca397d` adds the HLD
   and ADRs as new files, so the human's Phase 2 edits are mixed in with the AI drafts there and
   cannot be shown as a separate diff. Entry 4's pointer to "the git diff" does not hold.
+- **Data-access ADR (0007), planning.** The AI recommended EF Core 10 with the Npgsql provider
+  (migrations, seeding and mapping built in), with the lock as explicit SQL. The human asked for
+  a detailed pros-and-cons comparison of EF Core and Dapper. After reading it, the human chose
+  **Dapper + DbUp**, because every statement in the booking transaction stays visible. The AI
+  also recommended applying migrations at app startup (simplest, no topology change). The human
+  chose a **one-shot migration job** instead, accepting a third, short-lived container. The ADR
+  records that this extends ADRs 0001 and 0006 and supersedes neither.
+- Correction to the AI's own question: the first options prompt said "none of the options model
+  exclusion constraints". For EF Core that was not verified. The Npgsql EF docs that were read
+  simply don't mention it. ADR 0007 says "not found in the Npgsql docs".
+- Found while checking facts: the newest EF Core (11.0.0) and Npgsql EF provider (11.0.0) target
+  .NET 11 only, and Npgsql 11.0.0 pulls `Microsoft.Extensions.*` 11.0.0 into a .NET 10 app.
+  ADR 0007 pins Npgsql 10.0.4 for that reason. Lesson: "latest" packages can quietly assume a
+  newer runtime than the one approved. Check target frameworks and dependencies, not just
+  version numbers.
+- Design point the AI added while drafting (not in the approved plan): option (b), packaging the
+  migrator as a `migrate` mode of the API image, recorded and rejected in favour of a separate
+  migrator image, so DbUp and the DDL scripts never ship in the API.
+- **Verification:** facts checked through a web-fetch subagent (nuget.org, Dapper GitHub source,
+  DbUp docs, npgsql.org, postgresql.org, docs.docker.com) and through Microsoft Learn MCP (EF Core
+  transactions, `ExecuteSql`, migrations, connection resiliency; ADO.NET `BeginTransactionAsync`).
+  Gaps recorded in ADR 0007: npgsql.org transactions page (404), DbUp PostgreSQL method names,
+  Dapper `NpgsqlRange<T>` support, and the PostgreSQL docs read being the version-19 "current"
+  pages.
+- **Review comment (human) on ADR 0007 draft:** one insert can break two constraints. Two
+  requests with the same key and vehicle, overlapping times, different dealerships: both pass
+  their local checks, and the losing insert conflicts with both the unique key and the vehicle
+  exclusion constraint. Mapping by error code would then return `VEHICLE_ALREADY_BOOKED` or the
+  key-reuse error depending on which error PostgreSQL happens to raise, while `architecture.md`
+  §3.4 promises key-reuse. **Human decision:** align on the key-reuse error. **AI check:**
+  PostgreSQL 18 docs (via subagent) say a unique-index conflict waits for the other transaction
+  to finish. They don't say whether exclusion constraints wait, or which error wins when both
+  are broken. **Corrected:** ADR 0007 rule 4 now rolls back and looks up the key again after any
+  key or vehicle conflict. Key outcomes take precedence, following the booking order. A
+  deterministic double-violation test was added, and the exclusion-wait behaviour is recorded as
+  an open assumption that the test settles.
+- Reported, not edited: rule 4 narrows ADR 0005's "`23P01` on vehicle → `VEHICLE_ALREADY_BOOKED`"
+  (accepted, immutable). The `architecture.md` §3.2 vehicle row also doesn't cover this case
+  (approved doc). Both are waiting for the human's decision.
+- **Human decisions (2026-11-28):** (1) record the narrowing of ADR 0005 inside ADR 0007, not
+  through a superseding ADR, because ADR 0005's decision is unchanged; (2) amend `architecture.md`
+  §3.2 now. Applied: the vehicle row now applies only when K is not stored, the key-reuse row
+  covers both conflict types and links to ADR 0007 rule 4, and the HLD status line records the
+  amendment.
+- Lesson: when one write can break several constraints, the database's choice of error is not
+  a contract. Map outcomes from the state you can re-read, in the precedence the design
+  promises, not from whichever error arrives first.
+- **Review comment (human) on ADR 0007 rule 2:** the draft made the lock timeout *optional*,
+  but ADR 0005 and `architecture.md` §3.2 promise "busy, retry later" when the lock wait runs
+  out. PostgreSQL's default `lock_timeout` is 0 (no limit). Without the setting, a waiter holds
+  a pooled connection until another limit stops it and produces a different error. A burst at
+  one dealership can then starve others through the shared pool. **AI check:** PostgreSQL 18
+  docs (default 0; each lock acquisition is bounded separately, implicit locks included;
+  `SET LOCAL` and `set_config(..., true)` are transaction-scoped) and Npgsql docs (Command
+  Timeout 30 s, Maximum Pool Size 100) confirm the point. **Corrected:** rule 2 now always sets
+  the timeout first, through `set_config('lock_timeout', @value, true)`, which takes a bind
+  parameter so rule 5 holds. New rule 2a: the timeout is required configuration (the API fails
+  to start if it's missing or zero) and must be less than the Command Timeout and the HTTP
+  timeout. The pool size is set with it in the concurrency step. Added: tests for
+  "lock timeout always applies" and "busy, and other dealerships unaffected", plus a pool
+  exhaustion risk.
+- Lesson: when an accepted design promises an outcome ("busy, retry later"), the implementation
+  rule must make the mechanism mandatory and make sure it's the *first* limit reached. Leaving
+  it optional silently hands the outcome to whichever other timeout fires.
+- **Human instruction on lock timeout (follow-up):** make `lock_timeout` mandatory; apply it at
+  transaction level with **`SET LOCAL`**; map `55P03` to the agreed retryable busy response with
+  explicit rollback and connection release; add an integration test for contention and timeout.
+  **Applied to ADR 0007:**
+  - Rule 2 now uses `SET LOCAL lock_timeout = <n>` as the first statement after `BEGIN`. This
+    replaces the AI's earlier `set_config(..., true)`. The AI chose `set_config` because it takes
+    a bind parameter; the human chose `SET LOCAL`. Since `SET` takes a literal, rule 5 now names
+    one exception: the validated integer value from configuration, never request input.
+  - New rule 2b: `await using` for the connection and the transaction, an explicit `RollbackAsync`
+    on every error path, a failed rollback logged without masking the original error, and the
+    rule 4 key lookup after the rollback.
+  - The `55P03` row now says: retryable busy response, never a server error, outcome logged as
+    `busy` with the lock-wait time, nothing stored; exact HTTP status left to the Phase 3 API
+    contract.
+  - New five-part integration test: contention resolved within the timeout; timeout gives busy;
+    a burst at one dealership doesn't affect another; rollback and connection release checked
+    through `pg_stat_activity` and connection reuse; retry after busy is confirmed.
+  **AI check:** Microsoft Learn, `DbTransaction.Dispose`: it "should rollback the transaction",
+  but this is "provider specific, and should not replace calling Rollback". That supports the
+  explicit rollback. PostgreSQL 18 (already checked): `SET LOCAL` lasts until the transaction
+  ends and has no effect outside a transaction; unitless `lock_timeout` values are milliseconds.
+- **Approval (2026-11-28):** the human accepted ADR 0007, after three review rounds (double
+  violation, lock timeout made mandatory, `SET LOCAL` with explicit rollback and the
+  contention/timeout test). Follow-ups applied by the AI: status set to `Accepted`; ADR index
+  updated; `docs/tooling.md` gets an "Approved libraries" table (Npgsql 10.0.4, Dapper 2.1.100,
+  dbup-postgresql 7.0.1) and a change-log row; `architecture.md` gets ADR 0007 in its decision
+  table and the migrator job, the two database roles and the start order in the §8 deployment
+  view, with the amendment noted on its status line. ADR 0007 is now immutable.
+- Not done yet (each needs its own approval): the `dotnet-development` and `database-design`
+  skills (AGENTS.md §10), and the lock-protocol check in `project-code-review` (ADR 0005 and
+  0007 follow-ups).
