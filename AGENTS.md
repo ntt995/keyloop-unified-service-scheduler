@@ -23,8 +23,9 @@ replaces manual booking for vehicle servicing. Full brief: [`docs/assessment-bri
 3. **Confirmed appointment record.** When the check succeeds, persist an Appointment that links the
    customer, vehicle, technician, and service bay.
 
-**Not specified by the brief.** These are Phase 1 questions for the human. Do not silently assume
-an answer:
+**Not specified by the brief.** These were Phase 1 questions. Answers and remaining assumptions
+are in [`docs/design/requirements.md`](docs/design/requirements.md). Use that file, not this list,
+as the current source. Do not silently assume an answer:
 
 - Delivery surface: UI, API only, or both.
 - Authentication, identity, and roles (customer vs. dealership staff).
@@ -112,8 +113,8 @@ docs/ai-collaboration.md  living log of AI collaboration and human decisions
   Status lifecycle: `Proposed → Accepted → (Superseded by NNNN | Deprecated)`. An accepted ADR is
   never rewritten. Change a decision with a new ADR that supersedes the old one.
 - **Dates:** ISO 8601 (`YYYY-MM-DD`).
-- **Assumptions:** recorded where they're made, each with an owner and a status
-  (`open` / `confirmed` / `rejected`).
+- **Assumptions:** recorded where they're made, each with a status
+  (`open` / `confirmed` / `rejected`). There is a single decider, so no owner field.
 - **No duplication:** if a fact already lives in a design doc or ADR, link to it.
 
 ## 6. Code quality and testing expectations
@@ -156,7 +157,7 @@ Every substantive deliverable (design doc, ADR, implementation increment, review
 
 ```markdown
 ### Assumptions
-- <assumption> — owner: <human|AI>, status: open|confirmed|rejected
+- <assumption> — status: open|confirmed|rejected
 
 ### Risks
 - <risk> — likelihood/impact, mitigation

@@ -37,7 +37,7 @@ before starting.
 - **Domain model (conceptual):** entities, relationships, and invariants, in words or a Mermaid
   ER diagram. No storage detail.
 - **Constraints and out of scope:** what is deliberately excluded, and why.
-- **Assumptions and open questions:** a table with columns ID, statement, owner, status, and
+- **Assumptions and open questions:** a table with columns ID, statement, status, and
   impact if wrong.
 
 ### 2. Capacity estimation → `docs/design/capacity.md`
@@ -90,7 +90,7 @@ flow, and so on. Then **stop and wait for approval.** Log the outcome in
 ## Quality bar
 
 - Every FR traces to the brief or to a logged human decision.
-- Every NFR target has an owner (human-confirmed or assumed).
+- Every NFR target is marked as confirmed or as an assumption.
 - Every component exists because a requirement needs it.
 - Every ADR has at least two options and an honest downside for the chosen one.
 - Nothing in the design doc duplicates an ADR. Link to the ADR instead.
