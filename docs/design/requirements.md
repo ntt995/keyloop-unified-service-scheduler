@@ -1,6 +1,6 @@
 # Requirements — The Unified Service Scheduler
 
-- **Status:** Proposed (awaiting approval)
+- **Status:** Approved (2026-11-28)
 - **Date:** 2026-11-28
 - **Source:** [`docs/assessment-brief.md`](../assessment-brief.md), plus human decisions logged in
   [`docs/ai-collaboration.md`](../ai-collaboration.md) (Entry 2)
@@ -90,7 +90,7 @@ Technician **T1** is qualified for *Oil Change* (60 min) and *Brake Service* (12
 | AC-4 | B1+T1 and B2+T2 booked 09:00–10:00 (T3 free) | Oil Change at 09:30 | Rejected `NO_BAY_AVAILABLE` even though T3 is free; nothing persisted | FR-4 |
 | AC-5 | T1 booked 09:00–11:00 (on B1), B2 free | Brake Service at 09:00 | Rejected `NO_QUALIFIED_TECHNICIAN_AVAILABLE` (T2, T3 not qualified) | FR-2, I-3 |
 | AC-6 | B1+T2 booked 10:00–11:00; B2+T3 booked 09:00–10:00 and 10:00–11:00; T1 free | Brake Service at 09:00 (needs 09:00–11:00) | Rejected `NO_BAY_AVAILABLE`: B1 is free at 09:00 but not for the whole duration | FR-2 "entire duration" |
-| AC-7 | One bay and one qualified technician left for 14:00 | Two requests for 14:00 arrive simultaneously | Exactly one confirmed, the other rejected; no overlap persisted | FR-3, NFR-1 |
+| AC-7 | One bay and one qualified technician left for 14:00 | 50 requests for 14:00 arrive simultaneously (burst size from capacity C-16) | Exactly one confirmed; the other 49 rejected with an availability reason; no overlap persisted; every request gets a response, and burst latency is recorded against NFR-4 | FR-3, NFR-1, NFR-4 |
 | AC-8 | Booking already confirmed for request with idempotency key K | Same request with key K is retried | Original appointment returned; no second record | NFR-3 |
 | AC-9 | Vehicle V1 booked 09:00–10:00 | Another service for V1 at 09:30 (any bay/technician) | Rejected `VEHICLE_ALREADY_BOOKED` | A-7, I-7 |
 | AC-10 | — | Request with unknown dealership / start in the past / vehicle of another customer | Rejected with a specific validation error | FR-1 |
