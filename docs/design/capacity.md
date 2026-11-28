@@ -1,6 +1,6 @@
 # Capacity Estimation — The Unified Service Scheduler
 
-- **Status:** Proposed (awaiting approval)
+- **Status:** Approved (2026-11-28)
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md) (approved)
 
@@ -32,7 +32,7 @@ than the assessment demo.
 | C-12 | Appointment retention | 3 years | Set by the human (2026-11-28), replacing the original 7-year proposal | confirmed |
 | C-13 | Booking horizon (how far ahead people book) | 30 days | Common dealership practice | open |
 | C-14 | Active customers per dealership; vehicles per customer | 2,000; 1.2 | Size of reference data (seeded per A-10) | open |
-| C-15 | Idempotency-key retention | 24 h | Long enough to cover client retries | open |
+| C-15 | Idempotency-key retention | 24 h | Long enough to cover client retries | rejected (2026-11-28): keys are stored only with confirmed appointments and kept as long as the appointment (architecture Q-1, Option A); their size is already in C-11 |
 | C-16 | Burst size: simultaneous booking requests for the same slot at one dealership | 50 | Set by the human (2026-11-28). E.g. customers booking online during a promotion, or the start-of-day rush | confirmed |
 | C-17 | Booking attempts per confirmed appointment on a nearly full day | 10 | Worst case for C-7: people keep trying nearby times until one succeeds | open |
 | C-18 | Time for one booking's check and write, while it holds its turn | 5–20 ms (10 ms central) | Typical for a short transaction touching a few dozen rows. **Not measured**; to be confirmed by a load test | open |
@@ -108,7 +108,7 @@ doesn't grow with the number of dealerships.
 | Appointments, 3-year retention | 16 GB × 3 | **~48 GB** |
 | Hot set (bookable horizon) | 50,000 × ~26 operating days in 30 days = 1.3 M × 1 KB | **~1.3 GB** |
 | Reference data | 2 M customers + 2.4 M vehicles + bays, technicians, qualifications ≈ 4.5 M rows × ~500 B | **~2.2 GB** |
-| Idempotency keys | 75,000/day × ~100 B, 24 h | **~7.5 MB** |
+| Idempotency keys | Stored on the confirmed appointment row; included in C-11's 1 KB | **no separate store** |
 
 The hot working set (future appointments plus reference data) is about **3.5 GB**, small enough
 to stay in memory on one modest server.
@@ -202,7 +202,7 @@ confirmed by the human; the rest are open.
   20.8 RPS, total peak 31.2 RPS; per-dealership peak 0.0104 attempts/s (37.5/h); 15.6 M
   appointments/year → 16.0 GB/year, 47.9 GB over 3 years (1 KB = 1,024 B); hot set 1.29 M
   records ≈ 1.32 GB;
-  reference data 4.48 M rows ≈ 2.24 GB; idempotency keys 7.5 MB; peak bandwidth 64 KB/s
+  reference data 4.48 M rows ≈ 2.24 GB; idempotency keys 7.5 MB (since removed: C-15 rejected); peak bandwidth 64 KB/s
   (0.51 Mbit/s); ×10 dealerships → 104 write RPS, 312 total RPS, 479 GB over 3 years;
   browse scenario 139 RPS (1,389 RPS at ×10); C-17 = 10 → 69.4 write RPS at peak, 250
   attempts/hour per dealership; burst of 50 → k-th waits k × T, 48th (p95) 240 / 480 / 960 ms and

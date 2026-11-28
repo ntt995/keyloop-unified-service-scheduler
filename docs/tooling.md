@@ -22,19 +22,22 @@ approval and secrets rules. This file holds the assessment.
 | Tool | Version | Status | Notes |
 |------|---------|--------|-------|
 | git | 2.45.2 | In use | Repo initialised in Phase 0 |
-| .NET SDK | 10.0.201 | Available, **not yet approved** | Use depends on the technology ADR |
-| Docker | 29.9.3 | Available, **not yet approved** | Candidate for local datastore and integration tests, pending ADR |
+| .NET SDK | 10.0.201 | **Approved** (ADR [0002](adr/0002-application-platform-dotnet-10.md), 2026-11-28) | Target .NET 10 LTS |
+| Docker | 29.9.3 | **Approved** (ADR [0006](adr/0006-container-based-local-runtime.md), 2026-11-28) | Docker Compose for the one-command local run. How integration tests use it is decided in the Phase 3 test-strategy ADR |
+| PostgreSQL | 18 (official container image) | **Approved** (ADR [0004](adr/0004-datastore-postgresql.md), 2026-11-28) | Runs as a container; no local install |
 | GitHub CLI (`gh`) | — | Not installed | Only needed if a GitHub remote is used |
 
 ## MCP servers: assessment
 
 | MCP server | Purpose | Access requirements | Security implications | Expected benefit | Status |
 |------------|---------|---------------------|-----------------------|------------------|--------|
-| **Microsoft Learn** (`microsoft-docs` plugin, user-level) | Search and fetch official Microsoft/.NET docs and code samples | None; public, unauthenticated | Read-only. Sends search queries to Microsoft. Don't put project secrets or personal data in queries | Verifies .NET APIs and signatures against official docs, which reduces hallucinated APIs | Installed. **Use after the .NET ADR is accepted** |
+| **Microsoft Learn** (`microsoft-docs` plugin, user-level) | Search and fetch official Microsoft/.NET docs and code samples | None; public, unauthenticated | Read-only. Sends search queries to Microsoft. Don't put project secrets or personal data in queries | Verifies .NET APIs and signatures against official docs, which reduces hallucinated APIs | Installed. **In use** since ADR 0002 was accepted (2026-11-28) |
 | **GitHub** (`gh` CLI or GitHub MCP) | PRs, issues, CI status | Personal access token scoped to this repo, stored in the OS keychain or an env var | The token can write to the repo. Use fine-grained scope and never commit it | PR-based review flow and CI visibility | **Deferred**. Only if a remote is used |
-| **Database MCP** (engine-specific) | Inspect schema and run read-only queries during development | Connection to a **local dev** database; read-only credentials via env var | Risk of data changes or leaks if pointed at a non-dev database. Read-only user, local only | Verifies migrations and query behaviour directly | 
+| **Database MCP** (engine-specific) | Inspect schema and run read-only queries during development | Connection to a **local dev** database; read-only credentials via env var | Risk of data changes or leaks if pointed at a non-dev database. Read-only user, local only | Verifies migrations and query behaviour directly | **Deferred**. Engine is now PostgreSQL (ADR 0004). Add only if needed, with approval |
+
 ## Change log
 
 | Date | Change | Approved by |
 |------|--------|-------------|
 | 2026-11-28 | Initial assessment. No project-scoped MCP servers added | Pending Phase 0 review |
+| 2026-11-28 | .NET SDK, Docker and PostgreSQL 18 approved through ADRs 0002, 0004, 0006; Microsoft Learn MCP now in use | Human (ADR acceptance) |

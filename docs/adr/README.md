@@ -18,4 +18,9 @@ and its consequences. `AGENTS.md` §4 defines which decisions need one.
 
 | # | Title | Status | Date |
 |---|-------|--------|------|
-| — | *(none yet)* | | |
+| [0001](0001-single-deployable-modular-monolith.md) | One deployable application (modular monolith) plus one datastore | Accepted | 2026-11-28 |
+| [0002](0002-application-platform-dotnet-10.md) | Application platform: C# on .NET 10 (LTS) with ASP.NET Core | Accepted | 2026-11-28 |
+| [0003](0003-http-json-api-with-idempotency-keys.md) | HTTP/JSON resource API with idempotency keys and Problem Details errors | Accepted | 2026-11-28 |
+| [0004](0004-datastore-postgresql.md) | Datastore: PostgreSQL 18 | Accepted | 2026-11-28 |
+| [0005](0005-concurrency-per-dealership-lock-plus-exclusion-constraints.md) | Concurrency control: per-dealership lock plus exclusion constraints | Accepted | 2026-11-28 |
+| [0006](0006-container-based-local-runtime.md) | Runtime and local environment: container images and Docker Compose | Accepted | 2026-11-28 |

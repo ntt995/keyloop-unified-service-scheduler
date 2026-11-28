@@ -1,6 +1,6 @@
 # Requirements — The Unified Service Scheduler
 
-- **Status:** Approved (2026-11-28)
+- **Status:** Approved (2026-11-28); amended 2026-11-28: NFR-3 reworded and AC-13 added (architecture Q-1, Option A)
 - **Date:** 2026-11-28
 - **Source:** [`docs/assessment-brief.md`](../assessment-brief.md), plus human decisions logged in
   [`docs/ai-collaboration.md`](../ai-collaboration.md) (Entry 2)
@@ -92,6 +92,7 @@ Technician **T1** is qualified for *Oil Change* (60 min) and *Brake Service* (12
 | AC-6 | B1+T2 booked 10:00–11:00; B2+T3 booked 09:00–10:00 and 10:00–11:00; T1 free | Brake Service at 09:00 (needs 09:00–11:00) | Rejected `NO_BAY_AVAILABLE`: B1 is free at 09:00 but not for the whole duration | FR-2 "entire duration" |
 | AC-7 | One bay and one qualified technician left for 14:00 | 50 requests for 14:00 arrive simultaneously (burst size from capacity C-16) | Exactly one confirmed; the other 49 rejected with an availability reason; no overlap persisted; every request gets a response, and burst latency is recorded against NFR-4 | FR-3, NFR-1, NFR-4 |
 | AC-8 | Booking already confirmed for request with idempotency key K | Same request with key K is retried | Original appointment returned; no second record | NFR-3 |
+| AC-13 | Request with key K was rejected `NO_BAY_AVAILABLE` | Same request retried with key K | Evaluated again as a new request: rejected `NO_BAY_AVAILABLE` again; still no record, and K is not stored | NFR-3 |
 | AC-9 | Vehicle V1 booked 09:00–10:00 | Another service for V1 at 09:30 (any bay/technician) | Rejected `VEHICLE_ALREADY_BOOKED` | A-7, I-7 |
 | AC-10 | — | Request with unknown dealership / start in the past / vehicle of another customer | Rejected with a specific validation error | FR-1 |
 | AC-11 | — | Brake Service at 17:00 (would end 19:00) | Rejected: outside opening hours | FR-1, A-8 |
@@ -105,7 +106,7 @@ Targets are proposed, and stay assumptions until confirmed.
 |---|---|---|---|
 | NFR-1 | Consistency (hard) | Zero double-bookings of a bay, technician, or vehicle under concurrent requests | Automated concurrent-request test (AC-7) |
 | NFR-2 | Durability | `Confirmed` is returned only after the appointment is durably committed | Test: restart after confirm, record still readable |
-| NFR-3 | Idempotency | A retried booking request with the same idempotency key returns the original result and creates no duplicate | AC-8 |
+| NFR-3 | Idempotency | A retried booking request with the same idempotency key never creates a second appointment. If the original was confirmed, the retry returns it unchanged. If it was rejected, the retry is evaluated again as a new request. The same key with a different request returns a key-reuse error | AC-8, AC-13 |
 | NFR-4 | Latency | Booking p95 < 500 ms; read p95 < 300 ms, at the load from capacity estimation | Load test or timing in integration tests |
 | NFR-5 | Availability / scaling | A single instance is acceptable for the assessment. The application tier holds no request state, so it could scale out | Design review |
 | NFR-6 | Security | Input validated at the API boundary; error responses don't leak internals; no secrets in the repo. AuthN/AuthZ out of scope (A-11, R-1) | Code review, validation tests |
