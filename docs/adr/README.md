@@ -24,3 +24,4 @@ and its consequences. `AGENTS.md` §4 defines which decisions need one.
 | [0004](0004-datastore-postgresql.md) | Datastore: PostgreSQL 18 | Accepted | 2026-11-28 |
 | [0005](0005-concurrency-per-dealership-lock-plus-exclusion-constraints.md) | Concurrency control: per-dealership lock plus exclusion constraints | Accepted | 2026-11-28 |
 | [0006](0006-container-based-local-runtime.md) | Runtime and local environment: container images and Docker Compose | Accepted | 2026-11-28 |
+| [0007](0007-data-access-dapper-dbup-migration-job.md) | Data access with Dapper over Npgsql; schema migrations with DbUp in a one-shot Compose job | Accepted | 2026-11-28 |

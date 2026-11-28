@@ -27,6 +27,16 @@ approval and secrets rules. This file holds the assessment.
 | PostgreSQL | 18 (official container image) | **Approved** (ADR [0004](adr/0004-datastore-postgresql.md), 2026-11-28) | Runs as a container; no local install |
 | GitHub CLI (`gh`) | — | Not installed | Only needed if a GitHub remote is used |
 
+## Approved libraries
+
+Exact pins. Upgrades go through review ([ADR 0007](adr/0007-data-access-dapper-dbup-migration-job.md) rule 7).
+
+| Package | Version | Used by | Status | Notes |
+|---------|---------|---------|--------|-------|
+| Npgsql | 10.0.4 | API, migrator | **Approved** (ADR 0007, 2026-11-28) | PostgreSQL driver. 10.0.4, not 11.0.0, because 11.0.0 pulls `Microsoft.Extensions.*` 11.0.0 into a .NET 10 app |
+| Dapper | 2.1.100 | API | **Approved** (ADR 0007, 2026-11-28) | Hand-written SQL; booking transaction follows ADR 0007 rules 1–5 |
+| dbup-postgresql (brings dbup-core) | 7.0.1 | Migrator only | **Approved** (ADR 0007, 2026-11-28) | Versioned SQL migrations, journal table, one transaction per script. Never referenced by the API |
+
 ## MCP servers: assessment
 
 | MCP server | Purpose | Access requirements | Security implications | Expected benefit | Status |
@@ -41,3 +51,4 @@ approval and secrets rules. This file holds the assessment.
 |------|--------|-------------|
 | 2026-11-28 | Initial assessment. No project-scoped MCP servers added | Pending Phase 0 review |
 | 2026-11-28 | .NET SDK, Docker and PostgreSQL 18 approved through ADRs 0002, 0004, 0006; Microsoft Learn MCP now in use | Human (ADR acceptance) |
+| 2026-11-28 | Npgsql 10.0.4, Dapper 2.1.100 and dbup-postgresql 7.0.1 approved through ADR 0007 | Human (ADR acceptance) |

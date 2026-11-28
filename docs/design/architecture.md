@@ -1,6 +1,6 @@
 # High-Level Design — The Unified Service Scheduler
 
-- **Status:** Approved (2026-11-28)
+- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md) (approved), [`capacity.md`](capacity.md) (approved)
 - **Decisions:** each significant choice is an ADR (all `Accepted` 2026-11-28). This document links to them
@@ -14,6 +14,7 @@
 | [0004](../adr/0004-datastore-postgresql.md) | PostgreSQL 18 |
 | [0005](../adr/0005-concurrency-per-dealership-lock-plus-exclusion-constraints.md) | Per-dealership lock in the booking transaction, with database exclusion constraints as a backstop |
 | [0006](../adr/0006-container-based-local-runtime.md) | Container images and Docker Compose for the one-command local run |
+| [0007](../adr/0007-data-access-dapper-dbup-migration-job.md) | Data access with Dapper over Npgsql; schema migrations with DbUp in a one-shot Compose job |
 
 ---
 
@@ -157,8 +158,8 @@ preference.
 | Load reference data | Unknown customer, vehicle, service type or dealership; vehicle not owned by customer | Specific validation error (FR-1, AC-10) | Nothing |
 | Business rules (new bookings only; replays never reach this step) | Start in the past; interval outside opening hours | Specific validation error (AC-10, AC-11) | Nothing |
 | Pick | No free bay, no free qualified technician, or the vehicle already booked | Rejection listing **every** failed constraint (FR-4) | Nothing |
-| Insert | Exclusion constraint violated: another booking for the same vehicle at a *different* dealership committed first (ADR 0005) | Rejection `VEHICLE_ALREADY_BOOKED` | Nothing (transaction rolled back) |
-| Insert | Unique-key violation on K: the same key was used at a different dealership, which committed first | Key-reuse error | Nothing (transaction rolled back) |
+| Insert | Exclusion constraint violated on the vehicle, and K is **not** stored: another booking for the same vehicle at a *different* dealership committed first (ADR 0005) | Rejection `VEHICLE_ALREADY_BOOKED` | Nothing (transaction rolled back) |
+| Insert | Unique-key violation on K, or a vehicle exclusion violation, where K is **already stored** by another request: the same key was used at a different dealership, which committed first. One insert can break both constraints, and PostgreSQL reports only one, so the outcome is decided by looking up K again after rollback ([ADR 0007](../adr/0007-data-access-dapper-dbup-migration-job.md) rule 4) | Key-reuse error (key outcomes take precedence, following the booking order) | Nothing (transaction rolled back) |
 | Insert | Exclusion constraint violated on a bay or technician: the lock protocol was broken (a bug, ADR 0005) | Generic server error with the correlation ID; logged as an error | Nothing (transaction rolled back) |
 | Lock | Lock not granted within the lock timeout (heavy burst) | "Busy, retry later" response | Nothing |
 | Any | Datastore unavailable or unexpected error | Generic server error with the correlation ID, no internals | Nothing |
@@ -269,16 +270,23 @@ Metrics, tracing and dashboards are not required (capacity §5) and are not adde
 flowchart LR
   subgraph host["Developer machine or CI runner"]
     subgraph compose["Docker Compose (ADR 0006)"]
+      mig["Migrator job<br/>(DbUp, runs once, exits)"]
       app["Scheduler API container<br/>(.NET 10)"]
       pg[("PostgreSQL 18 container<br/>+ volume")]
     end
   end
   client["HTTP client / tests"] --> app
-  app --> pg
+  mig -- "schema owner role:<br/>apply migrations" --> pg
+  app -- "read/write role<br/>(no DDL)" --> pg
+  mig -. "completed successfully<br/>before API starts" .-> app
 ```
 
-One instance of each (NFR-5). No cloud hosting is in scope. Secrets such as the database password
-come from environment variables, never the repo (AGENTS.md §9).
+One instance of each (NFR-5). The migrator is a short-lived job that serves no requests and holds
+no domain logic. The API starts only after it exits successfully
+([ADR 0007](../adr/0007-data-access-dapper-dbup-migration-job.md) Part 2, which extends ADR 0001
+and ADR 0006). The migrator and the API use separate database roles (least privilege). No cloud
+hosting is in scope. Secrets such as the database passwords come from environment variables,
+never the repo (AGENTS.md §9).
 
 ## 9. Open questions
 
