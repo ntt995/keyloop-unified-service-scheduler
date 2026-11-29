@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             Repo ${{ github.repository }}, PR #${{ github.event.pull_request.number }}.
             Read the diff with gh pr diff. Use AGENTS.md, the checklist in
