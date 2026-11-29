@@ -1,0 +1,245 @@
+# Detailed Design: Code Layout and Interfaces
+
+- **Status:** Accepted (2026-11-29)
+- **Date:** 2026-11-29
+- **Depends on:** [`architecture.md`](architecture.md), [`data-model.md`](data-model.md),
+  [`api-contract.md`](api-contract.md); ADR [0001](../adr/0001-single-deployable-modular-monolith.md),
+  [0007](../adr/0007-data-access-dapper-dbup-migration-job.md),
+  [0008](../adr/0008-openapi-document-generation.md),
+  [0009](../adr/0009-test-strategy.md)
+- **Human decisions taken for this document (2026-11-29):**
+  - **Five projects** (Api / Application / Domain / Persistence / Migrator). The AI recommended
+    three (Domain / Api / Migrator) plus a guard script.
+  - Persistence owns the **whole booking-transaction method**.
+  - **Minimal APIs**.
+
+This document covers Phase 3 item 5: how the four HLD components (`architecture.md` §2.2) and the
+migrator (ADR 0007) map to projects, namespaces and the interfaces between them. The Phase 4 tickets
+in [`docs/plan/`](../plan/README.md) use the names below. When a ticket and this document disagree,
+this document wins, and the ticket is fixed.
+
+---
+
+## 1. Projects
+
+```
+global.json                      SDK 10.0.201; test runner = Microsoft.Testing.Platform (ADR 0009)
+Directory.Build.props            net10.0, Nullable, ImplicitUsings, TreatWarningsAsErrors,
+                                 AnalysisLevel latest-recommended, EnforceCodeStyleInBuild
+Directory.Packages.props         central package management, exact pins
+Keyloop.Scheduler.slnx               solution
+src/
+  Keyloop.Scheduler.Domain/          Scheduling rules (pure). No package references
+  Keyloop.Scheduler.Application/     Booking service, queries, ports (interfaces), outcome logging
+  Keyloop.Scheduler.Persistence/     Dapper + Npgsql: all SQL, the booking transaction, error mapping
+  Keyloop.Scheduler.Api/             Composition root, Minimal API endpoints, parsing, Problem Details
+  Keyloop.Scheduler.Migrator/        DbUp console app; embedded Scripts/000N_*.sql
+tests/
+  Keyloop.Scheduler.TestSupport/     PostgresFixture, FakeClock, CapturingLoggerProvider, SeedIds, TestData
+  Keyloop.Scheduler.Domain.Tests/    Category=Unit
+  Keyloop.Scheduler.Application.Tests/  Category=Unit (fake ports)
+  Keyloop.Scheduler.Persistence.Tests/  Category=Integration (Testcontainers): schema, migrator, SQL, transaction
+  Keyloop.Scheduler.Api.Tests/       Category=Integration / Concurrency (WebApplicationFactory + Testcontainers)
+deploy/
+  postgres/01-roles.sh           init script (data-model §7)
+  api.Dockerfile, migrator.Dockerfile
+docker-compose.yml, .env.example
+scripts/verify.sh                the local gate (ADR 0009 rule 8)
+docs/api/openapi.json            generated, committed (ADR 0008)
+```
+
+The solution file format (`.slnx` or `.sln`) is whatever `dotnet new sln` creates on SDK 10.0.201.
+T1 records which one.
+
+## 2. Reference direction
+
+```mermaid
+flowchart LR
+  api["Keyloop.Scheduler.Api<br/>(composition root)"] --> app["Keyloop.Scheduler.Application"]
+  api --> per["Keyloop.Scheduler.Persistence"]
+  per --> app
+  per --> dom["Keyloop.Scheduler.Domain"]
+  app --> dom
+  mig["Keyloop.Scheduler.Migrator"]
+```
+
+| Project | May reference | Must not reference | Packages |
+|---|---|---|---|
+| Domain | nothing | everything else | none |
+| Application | Domain | Persistence, Api, Npgsql, Dapper, ASP.NET Core | `Microsoft.Extensions.Logging.Abstractions` only, from the shared framework version (10.0.x) |
+| Persistence | Application (implements its ports), Domain | Api, ASP.NET Core | Npgsql 10.0.4, Dapper 2.1.100 |
+| Api | Application, Persistence (only in `Program.cs` / DI registration), Domain (types only) | Dapper, Npgsql types outside DI registration | `Microsoft.AspNetCore.OpenApi` 10.0.15, `Microsoft.Extensions.ApiDescription.Server` 10.0.15 (T7) |
+| Migrator | nothing | every other project | dbup-postgresql 7.0.1 |
+
+An architecture test in `Domain.Tests` (T1) enforces the first two rows by reading
+`Assembly.GetReferencedAssemblies()`, with no extra package.
+
+**Why Persistence owns the whole booking transaction.** ADR 0005 requires the lock, the under-lock
+key check, the overlap query, the pick and the insert to run in one transaction, in a fixed order.
+ADR 0007 rule 5 requires the transaction to be "one method" in Persistence. So
+`BookingTransaction.ExecuteAsync` runs statements 4–10 (data-model §5) and calls `Allocation.Pick`
+(Domain) between statements 8 and 9. Application never sees a connection or a transaction.
+
+## 3. Interfaces between projects
+
+These are the exact names the tickets use. Every type is a C# `record` or `sealed record`, unless
+it's marked as an interface or a static class.
+
+### 3.1 Domain (`Keyloop.Scheduler.Domain`)
+
+| Type | Signature | Notes |
+|---|---|---|
+| `ServiceInterval` | `readonly record struct ServiceInterval(DateTime StartUtc, DateTime EndUtc)`; `static ServiceInterval From(DateTimeOffset startAt, int durationMinutes)`; `bool Overlaps(ServiceInterval other)` | Half-open `[start, end)`. Both values are `DateTimeKind.Utc`. End = start + duration in UTC (I-5) |
+| `OpeningHours` | `record OpeningHours(int IsoDayOfWeek, TimeOnly OpensAt, TimeOnly ClosesAt)` | One row from `dealership_opening_hours` |
+| `OpeningHoursRule` | `static int LocalIsoDayOfWeek(DateTime startUtc, TimeZoneInfo zone)`; `static bool IsWithin(ServiceInterval interval, TimeZoneInfo zone, OpeningHours? dayWindow)` | data-model §9. `dayWindow == null` means closed |
+| `BookingRuleCode` | `enum { CustomerNotFound, VehicleNotFound, VehicleNotOwnedByCustomer, ServiceTypeNotFound, DealershipNotFound, StartInPast, OutsideOpeningHours }` | Declared in contract §5.2 catalogue order |
+| `BookingRuleInputs` | `record BookingRuleInputs(bool CustomerExists, bool VehicleExists, bool VehicleOwnedByCustomer, int? DurationMinutes, TimeZoneInfo? DealershipZone, OpeningHours? DayWindow, DateTimeOffset StartAt)` | `null` duration means unknown service type; `null` zone means unknown dealership |
+| `BookingRules` | `static IReadOnlyList<BookingRuleCode> Evaluate(BookingRuleInputs inputs, DateTimeOffset now)` | Stage 3 (contract §2.3): every rule that can be checked, in enum order. Empty means pass |
+| `Resource` | `record Resource(Guid Id, string Code)` | A bay or a technician |
+| `BusyAppointment` | `record BusyAppointment(Guid ServiceBayId, Guid TechnicianId, Guid VehicleId)` | One row of statement 8 |
+| `AvailabilityReason` | `enum { NoBayAvailable, NoQualifiedTechnicianAvailable, VehicleAlreadyBooked }` | Catalogue order |
+| `AllocationResult` | `abstract record AllocationResult`; `sealed record Allocated(Resource Bay, Resource Technician)`; `sealed record NotAvailable(IReadOnlyList<AvailabilityReason> Reasons)` | `Reasons` is non-empty and in enum order |
+| `Allocation` | `static AllocationResult Pick(IReadOnlyList<Resource> bays, IReadOnlyList<Resource> qualifiedTechnicians, IReadOnlyList<BusyAppointment> overlapping, Guid vehicleId)` | Lowest `Code` by `string.CompareOrdinal`, then `Id` (data-model §10.4). Reports **every** failed reason (FR-4) |
+| `ReasonCodes` | `static string ToCode(this BookingRuleCode code)`; `static string ToCode(this AvailabilityReason reason)` | Upper-snake contract codes (`START_IN_PAST`, `NO_BAY_AVAILABLE`, …), contract §5.2. Used by the outcome log and the Api, so the spelling lives in one place |
+| `RequestFingerprint` | `static byte[] Compute(Guid customerId, Guid vehicleId, Guid serviceTypeId, Guid dealershipId, DateTimeOffset startAt)` | Contract §6, layout `keyloop-booking-v1`. Returns 32 bytes |
+
+### 3.2 Application (`Keyloop.Scheduler.Application`)
+
+| Type | Signature | Notes |
+|---|---|---|
+| `CreateAppointmentCommand` | `record CreateAppointmentCommand(string IdempotencyKey, Guid CustomerId, Guid VehicleId, Guid ServiceTypeId, Guid DealershipId, DateTimeOffset StartAt)` | The key is already normalised to a lowercase hyphenated UUID by the Api parser |
+| `ServiceTypeRef`, `ResourceRef` | `record ServiceTypeRef(Guid Id, string Code, string Name)`; `record ResourceRef(Guid Id, string Code)` | |
+| `AppointmentView` | `record AppointmentView(Guid Id, string Status, Guid CustomerId, Guid VehicleId, Guid DealershipId, ServiceTypeRef ServiceType, ResourceRef ServiceBay, ResourceRef Technician, DateTime StartAtUtc, DateTime EndAtUtc)` | Exactly the contract §3.2 fields |
+| `StoredBooking` | `record StoredBooking(AppointmentView Appointment, byte[] Fingerprint)` | Result of a key lookup |
+| `ServiceTypeFacts` | `record ServiceTypeFacts(Guid Id, string Code, string Name, int DurationMinutes)` | |
+| `DealershipFacts` | `record DealershipFacts(Guid Id, string TimeZoneId)` | |
+| `BookingReferenceData` | `record BookingReferenceData(bool CustomerExists, bool VehicleExists, bool VehicleOwnedByCustomer, ServiceTypeFacts? ServiceType, DealershipFacts? Dealership)` | Statement 2, without opening hours |
+| `BookingResources` | `record BookingResources(IReadOnlyList<Resource> Bays, IReadOnlyList<Resource> QualifiedTechnicians)` | Statement 3 |
+| `BookingTransactionRequest` | `record BookingTransactionRequest(CreateAppointmentCommand Command, ServiceTypeFacts ServiceType, ServiceInterval Interval, byte[] Fingerprint, BookingResources Resources, Guid NewAppointmentId)` | `NewAppointmentId` comes from `Guid.CreateVersion7()` in Application (data-model §1) |
+| `BookingTransactionResult` | `abstract record BookingTransactionResult(TimeSpan LockWait)` with **nested** sealed subtypes `BookingTransactionResult.Confirmed(AppointmentView Appointment, TimeSpan LockWait)`, `.Replayed(AppointmentView Appointment, TimeSpan LockWait)`, `.KeyReused(TimeSpan LockWait)`, `.Unavailable(IReadOnlyList<AvailabilityReason> Reasons, TimeSpan LockWait)`, `.Busy(TimeSpan LockWait)` | Every non-exceptional outcome of statements 4–10 and ADR 0007 rule 4. Nested, so the names don't collide with `BookingOutcome`'s |
+| `IAppointmentReader` (interface) | `Task<AppointmentView?> GetByIdAsync(Guid id, CancellationToken ct)`; `Task<StoredBooking?> FindByIdempotencyKeyAsync(string key, CancellationToken ct)` | Statements 1 and fetch-by-ID. Both may honour `ct` (contract §4) |
+| `IReferenceDataReader` (interface) | `Task<BookingReferenceData> LoadAsync(CreateAppointmentCommand command, CancellationToken ct)`; `Task<OpeningHours?> GetOpeningHoursAsync(Guid dealershipId, int isoDayOfWeek, CancellationToken ct)`; `Task<BookingResources> LoadResourcesAsync(Guid dealershipId, Guid serviceTypeId, CancellationToken ct)`; `Task<IReadOnlyList<DealershipFacts>> ListDealershipTimeZonesAsync(CancellationToken ct)` | Statements 2–3, plus the startup time-zone check (data-model §9) |
+| `IBookingTransaction` (interface) | `Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request)` | **No `CancellationToken` parameter, on purpose:** booking statements 4–10 must never be cancelled between `COMMIT` and the result (contract §4). Unexpected failures throw (see §4) |
+| `BookingOutcome` | `abstract record BookingOutcome` with **nested** sealed subtypes `BookingOutcome.Created(AppointmentView Appointment)`, `.KeyReused()`, `.Rejected(IReadOnlyList<BookingRuleCode> Rules)`, `.Unavailable(IReadOnlyList<AvailabilityReason> Reasons)`, `.Busy()` | What the Api maps to HTTP. A replay is `Created`, because the contract makes replay identical to the original |
+| `BookingService` | `Task<BookingOutcome> CreateAsync(CreateAppointmentCommand command, CancellationToken ct)` | Booking order of `architecture.md` §3.1, items 2–7 |
+| `AppointmentQueries` | `Task<AppointmentView?> GetAsync(Guid id, CancellationToken ct)` | FR-5 |
+| `ApplicationServiceCollectionExtensions` | `static IServiceCollection AddApplication(this IServiceCollection services)` | Registers `BookingService` and `AppointmentQueries`. Called by the Api |
+| `BookingLog` | `static partial class` with `[LoggerMessage]` methods; one event, `EventId 1000 "BookingOutcome"` | NFR-7 fields (§5) |
+
+### 3.3 Persistence (`Keyloop.Scheduler.Persistence`)
+
+| Type | Signature | Notes |
+|---|---|---|
+| `PersistenceOptions` | `ConnectionString` (string, required), `LockTimeoutMs` (int, required, > 0), `CommandTimeoutSeconds` (int, default 10), `MaxPoolSize` (int, default 80), `ConnectTimeoutSeconds` (int, default 5) | Config section `Persistence`. Values are from data-model §10.2. Validated at startup |
+| `PersistenceServiceCollectionExtensions` | `static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration configuration)` | Registers one `NpgsqlDataSource` (pool and timeouts applied through `NpgsqlConnectionStringBuilder`) and the three port implementations |
+| `AppointmentReader`, `ReferenceDataReader` | implement `IAppointmentReader`, `IReferenceDataReader` | Statements 1–3, fetch by ID |
+| `BookingTransaction` | implements `IBookingTransaction` | Statements 4–10 in **one method** (ADR 0007 rules 1–6) |
+| `InsertErrorMapper` | `static InsertErrorKind Classify(PostgresException e)`; `static BookingTransactionResult? MapAfterRelookup(InsertErrorKind kind, StoredBooking? stored, byte[] requestFingerprint, TimeSpan lockWait)` | ADR 0007 rule 4 / data-model §6, in one place. Pure, so every row is unit-testable. `null` means "unexpected" (`23505` with the key not stored): the caller logs an error and throws `UnexpectedInsertConflictException` |
+| `InsertErrorKind` | `enum { IdempotencyKeyUnique, VehicleOverlap, BayOrTechnicianOverlap, LockTimeout, OtherConstraint, Unexpected }` | |
+| `LockProtocolViolationException`, `LockRowMissingException`, `UnexpectedInsertConflictException` | `sealed class … : Exception` | Thrown after rollback and logging. The Api maps them to `500` |
+| `Sql` | `internal static class` holding the SQL text constants, plus `static string SetLockTimeout(int milliseconds)` (formats with `CultureInfo.InvariantCulture`) | All SQL in one file, including the one literal (ADR 0007 rule 5) |
+
+### 3.4 Api (`Keyloop.Scheduler.Api`)
+
+| Type | Signature | Notes |
+|---|---|---|
+| `Program` | top-level statements, plus `public partial class Program;` | Exposed for WebApplicationFactory (ADR 0009) |
+| `HttpOptions` | `RequestTimeoutSeconds` (int, default 15) | Config section `Http` |
+| `TimeZoneStartupCheck` | `sealed class TimeZoneStartupCheck : IHostedService`; `StartAsync` calls `StartupValidation.ValidateTimeZonesAsync` | A failure stops host start-up |
+| `StartupValidation` | `static void ValidateTimeouts(PersistenceOptions p, HttpOptions h)` (throws `OptionsValidationException`); `static Task ValidateTimeZonesAsync(IReferenceDataReader reader, CancellationToken ct)` | Lock < command < HTTP (ADR 0007 rule 2a); every zone resolves (data-model §9). Skipped when the entry assembly is `GetDocument.Insider` (ADR 0008 rule 3) |
+| `CreateAppointmentRequest` | `record CreateAppointmentRequest(Guid CustomerId, Guid VehicleId, Guid ServiceTypeId, Guid DealershipId, DateTimeOffset StartAt)` | Filled by the parser, after validation. Declared as the accepted body for OpenAPI (contract §8) |
+| `AppointmentResponse` | record matching contract §3.2, with `string` times formatted `yyyy-MM-ddTHH:mm:ssZ` | Built from `AppointmentView` |
+| `FieldError` | `record FieldError(string Code, string? Field)` | One `errors[]` entry |
+| `CreateAppointmentParser` | `static ParseResult Parse(ReadOnlySpan<byte> body, string? idempotencyKeyHeader)`; `ParseResult` = `Ok(CreateAppointmentCommand)` or `Invalid(IReadOnlyList<FieldError>)` | Contract §2.1–2.2, with errors sorted as §5.1 requires. Uses `Utf8JsonReader`, never model binding |
+| `IdempotencyKeyParser` | `static bool TryParse(string? header, out string normalisedKey)` | Quoted Structured Field string or bare UUID, any case, normalised to lowercase |
+| `ProblemCatalogue` | `static ProblemSpec For(string code)`; `ProblemSpec(int Status, string Type, string Title)` | Contract §5.2, verbatim |
+| `KeyloopProblem` | `record KeyloopProblem(string Type, string Title, int Status, string Detail, string Code, IReadOnlyList<FieldError> Errors, string TraceId)` | The **one** problem schema (contract §5.1, ADR 0008 rule 4) |
+| `ProblemWriter` | `static IResult Problem(HttpContext ctx, string code, IReadOnlyList<FieldError> errors, string detail)` | The only way an error body is written. Sets `traceId` from `Activity.Current` |
+| `AppointmentEndpoints` | `static IEndpointRouteBuilder MapAppointments(this IEndpointRouteBuilder app)` | `POST /appointments`, `GET /appointments/{id}` |
+
+### 3.5 Migrator (`Keyloop.Scheduler.Migrator`)
+
+| Type | Signature | Notes |
+|---|---|---|
+| `MigrationRunner` | `public static int Run(string ownerConnectionString, TextWriter log)` | Exit code 0 means success. Embedded scripts, one transaction per script (ADR 0007 Part 2). Also called by `PostgresFixture` |
+| `Program` | reads `SCHEDULER_OWNER_CONNECTION` from the environment, returns `MigrationRunner.Run(...)` | |
+
+### 3.6 TestSupport (`Keyloop.Scheduler.TestSupport`)
+
+| Type | Signature | Notes |
+|---|---|---|
+| `PostgresFixture` | xUnit assembly fixture (`IAsyncLifetime`): `string OwnerConnectionString`, `string AppConnectionString`, `Task ResetAsync()`, `Task<IsolatedDatabase> CreateIsolatedDatabaseAsync()`; `record IsolatedDatabase(string Name, string OwnerConnectionString, string AppConnectionString) : IAsyncDisposable` (drops the database on dispose) | ADR 0009 rule 3 |
+| `FakeClock` | `sealed class FakeClock : TimeProvider`; `FakeClock(DateTimeOffset now)`; `void Set(DateTimeOffset now)`; `override DateTimeOffset GetUtcNow()`; `int UtcNowCalls` (count of `GetUtcNow` calls) | The call count lets T5 prove that a replay never reads the clock |
+| `CapturingLoggerProvider` | `IReadOnlyList<CapturedLog> Entries`; `CapturedLog(LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> State, string? TraceId)` | NFR-7 assertions |
+| `SeedIds` | `static class` with the seed UUIDs (T2) | |
+| `PgActivity` | `static Task WaitForBlockedAppSessionAsync(string ownerConnectionString, TimeSpan timeout)`; `static Task<int> CountIdleInTransactionAsync(string ownerConnectionString)` | Polls `pg_stat_activity` (`usename = 'scheduler_app'`, `wait_event_type = 'Lock'`), so two-session tests coordinate on real blocking, not sleeps |
+| `TestData` | `static Task<(Guid CustomerId, Guid VehicleId)> AddCustomerWithVehicleAsync(string ownerConnectionString)`; `static Task InsertAppointmentAsync(string ownerConnectionString, …)` | Arranges data as the owner. The seed is not changed |
+
+Helpers that stay inside one test project are not listed here: `KeyloopApiFactory` and
+`ProblemAssert` (Api.Tests), `ParallelSender` (Api.Tests, T8) and the port fakes
+(Application.Tests).
+
+## 4. Error flow across layers
+
+- **Expected outcomes** are values: `BookingTransactionResult` becomes `BookingOutcome`, which
+  becomes an HTTP status.
+- **Unexpected failures throw:** `LockProtocolViolationException`, `LockRowMissingException`,
+  `UnexpectedInsertConflictException`, `NpgsqlException`, and anything else.
+  - Persistence rolls back explicitly. For the failures it diagnoses (lock row missing, lock-protocol
+    violation, unexpected insert conflict), it logs one Error entry with the specifics (for example
+    the dealership ID) before it throws (ADR 0007 rule 2b). Tests that need "the error log naming X"
+    assert on this entry, whose category is `Keyloop.Scheduler.Persistence.*`.
+  - Application logs the `BookingOutcome` event with outcome `Error` (NFR-7) and rethrows.
+  - The Api exception handler logs the exception once, with the trace ID, and writes
+    `500 INTERNAL_ERROR` through `ProblemWriter`.
+  - Nothing else catches exceptions (AGENTS.md §6: no silent swallowing).
+
+## 5. Booking outcome log event (NFR-7, `architecture.md` §7)
+
+One event per booking request, `EventId 1000`, `Information` level (`Error` for outcome `Error`).
+Named properties:
+- `Outcome`: one of `Confirmed`, `Replayed`, `ValidationFailed`, `KeyReused`, `Rejected`,
+  `Unavailable`, `Busy`, `Error`;
+- `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`;
+- `Reasons`: codes joined with commas, empty if none;
+- `ServiceBayId`, `TechnicianId`: when confirmed or replayed;
+- `LockWaitMs`: 0 if the lock was never requested.
+
+The trace ID comes from the logging scope (`Activity.Current`), not a property. IDs only, no names.
+
+Application writes the event for every outcome except `ValidationFailed`, which the Api writes,
+because stage 1 runs there. For a `400` the fields that failed to parse are left empty.
+
+## 6. Conventions
+
+- Namespaces follow folders. Types are `internal` unless another project needs them.
+  `InternalsVisibleTo` is allowed for the matching test project only.
+- Time comes only from `TimeProvider` (registered as `TimeProvider.System` and replaced in tests).
+  `DateTime.Now` and `DateTime.UtcNow` are not used outside `TimeProvider`.
+- Persistence takes no request `CancellationToken` for statements 4–10 (contract §4). Reads may.
+- No product code reads environment variables directly, except `Migrator/Program.cs`. Everything
+  else goes through `IConfiguration` and options.
+
+---
+
+### Assumptions
+- `Microsoft.Extensions.Logging.Abstractions` (for `ILogger` and `[LoggerMessage]`) can be
+  referenced by Application from the .NET 10 shared framework, with no new package — status: open
+  (T1 checks that the referenced version is 10.0.x)
+- `Utf8JsonReader` lets the parser collect every field error in one pass, including duplicate and
+  unknown properties — status: open (T6 tests)
+
+### Risks
+- **Pass-through layers:** with Persistence owning the transaction, Application is thin. Low
+  impact; this is the trade-off accepted with the five-project layout. Mitigation: Application keeps
+  real logic (booking order, stage-3 evaluation, outcome logging) with its own tests (T5).
+- **Interface drift between tickets:** medium likelihood, medium impact. Mitigation: §3 is the
+  single list of names. Tickets link here, and the builder check compares them.
+
+### Verification
+- Traced every HLD component (`architecture.md` §2.2) to a project, and every data-model §5
+  statement to a method: statements 1 and fetch → `AppointmentReader`; 2–3 → `ReferenceDataReader`;
+  4–10 → `BookingTransaction.ExecuteAsync`.
+- Traced every contract §4 outcome to a `BookingOutcome` or exception path (§4 above), and every
+  ADR 0007 rule 4 row to `InsertErrorMapper`.
+- Not verified: no code yet. Compile-level checks happen in T1 (references) and T3–T6 (signatures).

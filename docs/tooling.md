@@ -36,6 +36,11 @@ Exact pins. Upgrades go through review ([ADR 0007](adr/0007-data-access-dapper-d
 | Npgsql | 10.0.4 | API, migrator | **Approved** (ADR 0007, 2026-11-28) | PostgreSQL driver. 10.0.4, not 11.0.0, because 11.0.0 pulls `Microsoft.Extensions.*` 11.0.0 into a .NET 10 app |
 | Dapper | 2.1.100 | API | **Approved** (ADR 0007, 2026-11-28) | Hand-written SQL; booking transaction follows ADR 0007 rules 1–5 |
 | dbup-postgresql (brings dbup-core) | 7.0.1 | Migrator only | **Approved** (ADR 0007, 2026-11-28) | Versioned SQL migrations, journal table, one transaction per script. Never referenced by the API |
+| xunit.v3 (brings xunit.v3.mtp-v2) | 4.0.3 | Test projects only | **Approved** (ADR [0009](adr/0009-test-strategy.md), 2026-11-29) | Runs on Microsoft Testing Platform (`global.json` test runner). `Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio` are not referenced |
+| Microsoft.AspNetCore.Mvc.Testing | 10.0.15 | Api.Tests only | **Approved** (ADR 0009, 2026-11-29) | WebApplicationFactory. 10.0.15, not 11.0.0, because 11.0.0 targets .NET 11 and needs `Microsoft.Extensions.*` 11.x |
+| Testcontainers.PostgreSql (brings Testcontainers) | 4.17.0 | TestSupport only | **Approved** (ADR 0009, 2026-11-29) | Throwaway `postgres:18` per test assembly with the real init script and migrations. Its transitive packages (Docker.DotNet.Enhanced, SSH.NET, SharpZipLib) stay in test projects |
+| Microsoft.AspNetCore.OpenApi | 10.0.15 | Api | **Approved** (ADR [0008](adr/0008-openapi-document-generation.md), 2026-11-29) | Generates the OpenAPI 3.1 `v1` document, served at `/openapi/v1.json`. `Microsoft.OpenApi` stays transitive (2.x). Not 11.0.0, which targets .NET 11 |
+| Microsoft.Extensions.ApiDescription.Server | 10.0.15 | Api (build-time only) | **Approved** (ADR 0008, 2026-11-29) | Writes `docs/api/openapi.json` during `dotnet build`. No runtime assets |
 
 ## MCP servers: assessment
 
@@ -52,3 +57,5 @@ Exact pins. Upgrades go through review ([ADR 0007](adr/0007-data-access-dapper-d
 | 2026-11-28 | Initial assessment. No project-scoped MCP servers added | Pending Phase 0 review |
 | 2026-11-28 | .NET SDK, Docker and PostgreSQL 18 approved through ADRs 0002, 0004, 0006; Microsoft Learn MCP now in use | Human (ADR acceptance) |
 | 2026-11-28 | Npgsql 10.0.4, Dapper 2.1.100 and dbup-postgresql 7.0.1 approved through ADR 0007 | Human (ADR acceptance) |
+| 2026-11-29 | xunit.v3 4.0.3, Microsoft.AspNetCore.Mvc.Testing 10.0.15 and Testcontainers.PostgreSql 4.17.0 approved through ADR 0009 | Human (ADR acceptance) |
+| 2026-11-29 | Microsoft.AspNetCore.OpenApi 10.0.15 and Microsoft.Extensions.ApiDescription.Server 10.0.15 approved through ADR 0008 | Human (ADR acceptance) |

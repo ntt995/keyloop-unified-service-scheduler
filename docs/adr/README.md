@@ -25,3 +25,5 @@ and its consequences. `AGENTS.md` §4 defines which decisions need one.
 | [0005](0005-concurrency-per-dealership-lock-plus-exclusion-constraints.md) | Concurrency control: per-dealership lock plus exclusion constraints | Accepted | 2026-11-28 |
 | [0006](0006-container-based-local-runtime.md) | Runtime and local environment: container images and Docker Compose | Accepted | 2026-11-28 |
 | [0007](0007-data-access-dapper-dbup-migration-job.md) | Data access with Dapper over Npgsql; schema migrations with DbUp in a one-shot Compose job | Accepted | 2026-11-28 |
+| [0008](0008-openapi-document-generation.md) | Publish the API contract as an OpenAPI document generated from the code | Accepted | 2026-11-29 |
+| [0009](0009-test-strategy.md) | Test strategy: xUnit v3 on Microsoft Testing Platform, WebApplicationFactory, Testcontainers PostgreSQL | Accepted | 2026-11-29 |

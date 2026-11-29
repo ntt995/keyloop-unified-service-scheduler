@@ -103,6 +103,7 @@ AGENTS.md                 process and rules (this file)
 CLAUDE.md                 Claude Code pointer + Claude-only notes
 docs/assessment-brief.md  the brief, verbatim; never edited except to fix transcription
 docs/design/              requirements, capacity, HLD, detailed design (Phase 1+)
+docs/plan/                Phase 4 tickets (index + one file per ticket)
 docs/adr/                 Architecture Decision Records; see docs/adr/README.md
 docs/tooling.md           tools and MCP servers: assessment and policy
 docs/ai-collaboration.md  living log of AI collaboration and human decisions
