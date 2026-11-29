@@ -1,0 +1,11 @@
+# Allow-list: the images build from these files only. In particular .env, which holds passwords,
+# is never sent to the Docker build context, and neither are the host's bin/ and obj/ folders.
+*
+!.editorconfig
+!global.json
+!nuget.config
+!Directory.Build.props
+!Directory.Packages.props
+!src/
+**/bin/
+**/obj/

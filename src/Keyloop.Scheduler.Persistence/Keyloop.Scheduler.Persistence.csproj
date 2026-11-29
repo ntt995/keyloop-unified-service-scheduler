@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Dapper" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Keyloop.Scheduler.Application\Keyloop.Scheduler.Application.csproj" />
+    <ProjectReference Include="..\Keyloop.Scheduler.Domain\Keyloop.Scheduler.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
