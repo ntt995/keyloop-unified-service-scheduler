@@ -1,0 +1,53 @@
+name: PR checks
+
+"on":
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify .NET
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: ./scripts/verify.sh
+
+  claude-review:
+    name: Claude review
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Repo ${{ github.repository }}, PR #${{ github.event.pull_request.number }}.
+            Read the diff with gh pr diff. Use AGENTS.md, the checklist in
+            .claude/skills/project-code-review/SKILL.md, and relevant accepted ADRs.
+            Focus on correctness, layer boundaries, booking concurrency, and
+            tests for changed behavior. Cite file and line for each finding.
+            Post one summary with gh pr comment. Refer readers to Verify .NET
+            for test results. Your only write is the summary comment.
+          claude_args: >-
+            --permission-mode default --max-turns 20
+            --allowedTools "Read,Glob,Grep,Bash(gh pr diff:*),Bash(gh pr comment:*)"
