@@ -49,5 +49,6 @@ jobs:
             Post one summary with gh pr comment. Refer readers to Verify .NET
             for test results. Your only write is the summary comment.
           claude_args: >-
+            --model claude-opus-5-5
             --permission-mode default --max-turns 20
             --allowedTools "Read,Glob,Grep,Bash(gh pr diff:*),Bash(gh pr comment:*)"
