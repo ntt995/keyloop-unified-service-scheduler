@@ -39,11 +39,18 @@ public static class BookingRules
         }
 
         if (inputs is { DurationMinutes: { } duration, DealershipZone: { } zone }
-            && !OpeningHoursRule.IsWithin(ServiceInterval.From(inputs.StartAt, duration), zone, inputs.DayWindow))
+            && !FitsOpeningHours(inputs.StartAt, duration, zone, inputs.DayWindow))
         {
             failed.Add(BookingRuleCode.OutsideOpeningHours);
         }
 
         return failed;
     }
+
+    // The contract sets no upper limit on startAt. In the last hours of year 9999, the end can't be
+    // held in a DateTime. No opening hours contain it, so it's a rejection and not a server error.
+    private static bool FitsOpeningHours(
+        DateTimeOffset startAt, int durationMinutes, TimeZoneInfo zone, OpeningHours? dayWindow) =>
+        startAt.UtcDateTime <= DateTime.MaxValue.AddMinutes(-durationMinutes)
+        && OpeningHoursRule.IsWithin(ServiceInterval.From(startAt, durationMinutes), zone, dayWindow);
 }

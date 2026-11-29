@@ -94,6 +94,15 @@ public class BookingRulesTests
         AssertRules(inputs, Now, DealershipNotFound);
     }
 
+    [Fact]
+    // A known dealership with no opening-hours row for that day is closed. 2027-01-17 is a Sunday.
+    public void Evaluate__ClosedDay__ReportsOutsideOpeningHours()
+    {
+        var inputs = Valid("2027-01-17T10:00:00Z") with { DayWindow = null };
+
+        AssertRules(inputs, Now, OutsideOpeningHours);
+    }
+
     // T3-19. No single input can fail all seven rules: ownership needs both records to exist, and
     // opening hours need a known service type and dealership. Three inputs cover the whole order.
     [Fact]
@@ -135,6 +144,20 @@ public class BookingRulesTests
         var inputs = Valid("2027-01-11T05:00:00Z") with { VehicleOwnedByCustomer = false };
 
         AssertRules(inputs, Now, VehicleNotOwnedByCustomer, StartInPast, OutsideOpeningHours);
+    }
+
+    [Theory]
+    // Contract §2.2 sets no upper limit on startAt, so these starts can reach this rule. Each one
+    // ends after the last instant a DateTime can hold.
+    [InlineData("9999-12-31T23:00:00Z", 60)]
+    [InlineData("9999-12-31T22:00:00Z", 120)]
+    [InlineData("9999-12-31T09:00:00-14:00", 120)]
+    public void Evaluate__EndBeyondTheLastRepresentableTime__ReportsOutsideOpeningHours(
+        string startAt, int minutes)
+    {
+        var inputs = Valid(startAt) with { DurationMinutes = minutes };
+
+        AssertRules(inputs, Now, OutsideOpeningHours);
     }
 
     // A 60-minute service at a London dealership on a Monday that opens 08:00-18:00.
