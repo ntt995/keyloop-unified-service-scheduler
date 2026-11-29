@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Keyloop.Scheduler.Persistence\Keyloop.Scheduler.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\Keyloop.Scheduler.Migrator\Keyloop.Scheduler.Migrator.csproj" />
+    <ProjectReference Include="..\Keyloop.Scheduler.TestSupport\Keyloop.Scheduler.TestSupport.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Keyloop.Scheduler.Application\Keyloop.Scheduler.Application.csproj" />
+    <ProjectReference Include="..\Keyloop.Scheduler.Persistence\Keyloop.Scheduler.Persistence.csproj" />
+  </ItemGroup>
+
+</Project>

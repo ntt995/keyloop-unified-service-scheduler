@@ -28,8 +28,10 @@ roles give least privilege (NFR-6). This ticket delivers:
   checked for `/usr/share/zoneinfo`), `docker-compose.yml`, `.env.example`.
 - TestSupport: `PostgresFixture`, `SeedIds`, `TestData`, `FakeClock`, `CapturingLoggerProvider`
   (the last two are needed from T4 on, so they're delivered here).
-- `[assembly: CollectionBehavior(DisableTestParallelization = true)]` in `Persistence.Tests`
-  (ADR 0009 rule 3).
+- `[assembly: Parallelization(Mode = ParallelMode.None)]` (`Xunit.v3`, `Xunit.Sdk`) in
+  `Persistence.Tests` (ADR 0009 rule 3). The rule's literal form,
+  `CollectionBehavior(DisableTestParallelization = true)`, is a CS0619 compile error on xunit.v3
+  4.0.3. The intent is unchanged: integration assemblies run one test at a time.
 - Persistence.Tests: schema, privilege, seed and backstop tests.
 
 **Out:** C# data access (T4). The API's behaviour: the API container runs the T1 empty app.

@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Keyloop.Scheduler.Api/Keyloop.Scheduler.Api.csproj" />
+    <Project Path="src/Keyloop.Scheduler.Application/Keyloop.Scheduler.Application.csproj" />
+    <Project Path="src/Keyloop.Scheduler.Domain/Keyloop.Scheduler.Domain.csproj" />
+    <Project Path="src/Keyloop.Scheduler.Migrator/Keyloop.Scheduler.Migrator.csproj" />
+    <Project Path="src/Keyloop.Scheduler.Persistence/Keyloop.Scheduler.Persistence.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Keyloop.Scheduler.Api.Tests/Keyloop.Scheduler.Api.Tests.csproj" />
+    <Project Path="tests/Keyloop.Scheduler.Application.Tests/Keyloop.Scheduler.Application.Tests.csproj" />
+    <Project Path="tests/Keyloop.Scheduler.Domain.Tests/Keyloop.Scheduler.Domain.Tests.csproj" />
+    <Project Path="tests/Keyloop.Scheduler.Persistence.Tests/Keyloop.Scheduler.Persistence.Tests.csproj" />
+    <Project Path="tests/Keyloop.Scheduler.TestSupport/Keyloop.Scheduler.TestSupport.csproj" />
+  </Folder>
+</Solution>

@@ -21,3 +21,8 @@ Thumbs.db
 *.swp
 
 # Stack-specific build outputs are added once the technology ADR is accepted.
+docs/ai-collaboration.md
+
+# --- .NET build output ---
+bin/
+obj/
