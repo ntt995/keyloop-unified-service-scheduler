@@ -19,7 +19,7 @@ public class ArchitectureTests
     public void DomainAssembly__ReferencesAndDeclaredDependencies__ContainNoForbiddenName()
     {
         AssertNoForbiddenReferences(
-            typeof(AssemblyMarker).Assembly,
+            typeof(ServiceInterval).Assembly,
             "Npgsql",
             "Dapper",
             "Microsoft.AspNetCore",
@@ -38,6 +38,9 @@ public class ArchitectureTests
             "Npgsql",
             "Dapper",
             "Microsoft.AspNetCore",
+            // Booking outcomes go through IBookingOutcomeSink; the Api does the logging
+            // (code-layout section 5).
+            "Microsoft.Extensions.Logging",
             "Keyloop.Scheduler.Persistence",
             "Keyloop.Scheduler.Api",
             "Keyloop.Scheduler.Migrator");
