@@ -24,7 +24,9 @@ errors go through one writer so none can leak internals (NFR-6).
 - `ProblemCatalogue`, `ProblemWriter` and `KeyloopProblem`; the exception handler; 404/405 as problems.
 - `CreateAppointmentParser` and `IdempotencyKeyParser`.
 - `AppointmentEndpoints`, `CreateAppointmentRequest` and `AppointmentResponse`.
-- The `ValidationFailed` outcome log.
+- The outcome log adapter: `LoggingBookingOutcomeSink : IBookingOutcomeSink` and `BookingLog`
+  (code-layout §3.4, §5). It is the only writer of the `BookingOutcome` event, for T5's outcomes and
+  for the Api's own `ValidationFailed`.
 - In Api.Tests: `KeyloopApiFactory` (WebApplicationFactory over `PostgresFixture`, `FakeClock`,
   `CapturingLoggerProvider`).
 
@@ -35,6 +37,8 @@ errors go through one writer so none can leak internals (NFR-6).
 - **Composition:**
   - `AddApplication()` and `AddPersistence(config)`.
   - `TimeProvider.System` as a singleton.
+  - `IBookingOutcomeSink` → `LoggingBookingOutcomeSink` as a singleton. `BookingService` (T5)
+    can't be resolved without it.
   - `HttpOptions` and `PersistenceOptions` with `ValidateOnStart`, plus a validator calling
     `StartupValidation.ValidateTimeouts` (lock < command < HTTP, ADR 0007 rule 2a).
   - `TimeZoneStartupCheck : IHostedService` calls `ValidateTimeZonesAsync`, which throws on the first
@@ -60,11 +64,18 @@ errors go through one writer so none can leak internals (NFR-6).
     its arrange step.
 - **`traceId`:** `Activity.Current?.Id ?? HttpContext.TraceIdentifier`. A test pins the format
   (V-45).
+- **Outcome log adapter** (code-layout §5): `LoggingBookingOutcomeSink.Record(facts)` makes exactly
+  one `BookingLog` call. `BookingLog` is a
+  `[LoggerMessage(EventId = 1000, EventName = "BookingOutcome")]` source-generated method with the
+  §5 properties. The level is Error for outcome `Error` and Information otherwise. `Reasons` is
+  `string.Join(",", facts.Reasons)`, and `LockWaitMs` comes from `facts.LockWait` in milliseconds. The trace ID is not a property; it comes
+  from the logging scope (`Activity.Current`) of the request that called `Record`.
 - **POST handler:**
   1. `HasJsonContentType()`, else `415`.
   2. Read the body (`[RequestSizeLimit(16384)]`; over that, the framework's `413`, contract §1).
-  3. `CreateAppointmentParser.Parse(body, header)`. If invalid → `400 VALIDATION_FAILED` and log
-     `ValidationFailed`.
+  3. `CreateAppointmentParser.Parse(body, header)`. If invalid → `400 VALIDATION_FAILED`, and
+     record `ValidationFailed` through `IBookingOutcomeSink` (unparsed facts `null`, no reasons,
+     `LockWait` zero).
   4. `BookingService.CreateAsync(command, ctx.RequestAborted)`.
   5. Map the outcome with a single `switch`:
      - `Created` → `201` with `Location: /appointments/{id}`;
@@ -114,7 +125,7 @@ sequenceDiagram
   E->>P: Parse(body, header)
   alt invalid
     P-->>E: Invalid(field errors, sorted)
-    E->>W: 400 VALIDATION_FAILED (+ log ValidationFailed)
+    E->>W: 400 VALIDATION_FAILED (+ sink.Record ValidationFailed)
   else ok
     P-->>E: Ok(command)
     E->>S: CreateAsync(command, RequestAborted)
@@ -161,13 +172,20 @@ sequenceDiagram
 
    (V-28)
 10. The HTTP request timeout produces `500 INTERNAL_ERROR` as Problem Details, not `504`. (contract §4)
+11. The outcome log adapter writes exactly one `BookingOutcome` event per `Record` call:
+    - `EventId 1000`, with the code-layout §5 property names and values;
+    - `Reasons` comma-joined and `LockWaitMs` from `LockWait`;
+    - level Error for outcome `Error`, Information otherwise;
+    - the trace ID of the request that recorded it.
+
+    `ValidationFailed` goes through `IBookingOutcomeSink`, so there is one event path. (V-43, NFR-7)
 
 ## Test cases
 
-The parser tests (T6-01 to T6-10, T6-15) are `Category=Unit`. The rest are `Category=Integration`
-through `KeyloopApiFactory`. Times are on 2027-01-11, in UTC (= London local, per the
-[test conventions](README.md#shared-test-conventions)). Extra vehicles come from
-`TestData.AddCustomerWithVehicleAsync`.
+The parser tests (T6-01 to T6-10, T6-15) and the adapter tests (T6-40 to T6-43) are `Category=Unit`.
+The rest are `Category=Integration` through `KeyloopApiFactory`. Times are on 2027-01-11, in UTC (=
+London local, per the [test conventions](README.md#shared-test-conventions)). Extra vehicles come
+from `TestData.AddCustomerWithVehicleAsync`.
 
 **Parser and key**
 
@@ -223,12 +241,26 @@ through `KeyloopApiFactory`. Times are on 2027-01-11, in UTC (= London local, pe
 | T6-38 | **Missing lock row** (isolated DB, D9 without a lock row) → `500 INTERNAL_ERROR`, no leak; `PgActivity.CountIdleInTransactionAsync` = 0; then a D1 booking → `201`; 0 rows for D9 and the key; exactly one Persistence-category Error log containing D9's ID (code-layout §4), plus the `BookingOutcome` event with `Outcome=Error` | AC 9, V-28 | `ExecuteAsync` lock → unlocked insert |
 | T6-39 | Representative `400`s over HTTP (no offset, `09:00:30Z`, unknown property, missing key) → full body: `type /problems/validation-failed`, `title`, `errors` with fields | AC 2, 3 | — |
 
+**Outcome log adapter**
+
+T6-40 to T6-43 build `LoggingBookingOutcomeSink` over a `LoggerFactory` with
+`CapturingLoggerProvider`, with no host. T6-44 runs through `KeyloopApiFactory`.
+
+| ID | Given / When / Then | Traces to | Fails without because |
+|---|---|---|---|
+| T6-40 | Theory over every `BookingOutcomeKind`: one `Record` call → exactly one captured entry; `EventId` 1000, name `BookingOutcome`; `Outcome` = the kind's name; level Error for `Error`, Information for the other seven | AC 11, V-43 | Wrong level, or no event per call |
+| T6-41 | Facts with every field set → `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`, `ServiceBayId`, `TechnicianId` equal the facts; `Reasons` [`SERVICE_TYPE_NOT_FOUND`, `START_IN_PAST`] → `SERVICE_TYPE_NOT_FOUND,START_IN_PAST`, empty → empty string; `LockWait` 1234 ms → `LockWaitMs` 1234, zero → 0 | AC 11, V-43 | Wrong mapping or names |
+| T6-42 | Captured state keys ⊆ {`Outcome`, `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`, `Reasons`, `ServiceBayId`, `TechnicianId`, `LockWaitMs`, `{OriginalFormat}`}; `ValidationFailed` facts with every nullable field `null` → one event, those properties empty, no exception | AC 11, AGENTS.md §6 | Extra or personal fields; crash on a `400` |
+| T6-43 | `Record` called inside an `Activity` started by the test → the captured `TraceId` equals that activity's trace ID; no `TraceId` key in the state | AC 11, NFR-7 | Trace ID missing or written as a property |
+| T6-44 | AC-1 POST with a `traceparent` header → exactly one `EventId 1000` entry for the request: `Outcome=Confirmed`, `ServiceBayId` B1, `TechnicianId` T1, `LockWaitMs` ≥ 0, `TraceId` carrying the header's trace ID. A POST with no key header → `400` and exactly one entry, `Outcome=ValidationFailed` | AC 11, V-43 | Adapter not registered; `ValidationFailed` bypasses the sink |
+
 ## Steps
 
 - [ ] **Parser:** write T6-01 to T6-10 and T6-15, run (fail), implement both parsers, run (pass). Commit `USC: T6a request parser`.
-- [ ] **Problems:** write `ProblemCatalogue`, `KeyloopProblem` and `ProblemWriter`; the exception handler and status-code pages; T6-11 to T6-13. Commit `USC: T6b problem details`.
-- [ ] **Startup:** write T6-16 to T6-18, run (fail), implement options validation, `TimeZoneStartupCheck` and request timeouts, run (pass). Commit `USC: T6c startup checks and timeouts`.
-- [ ] **Endpoints and acceptance:** write `KeyloopApiFactory`; write T6-19 to T6-39, run (fail), implement `AppointmentEndpoints` and the response mapping, run (pass). Commit `USC: T6d endpoints and acceptance tests`.
+- [ ] **Outcome log adapter:** write T6-40 to T6-43, run (fail), implement `BookingLog` and `LoggingBookingOutcomeSink`, register it, run (pass). Commit `USC: T6b outcome log adapter`.
+- [ ] **Problems:** write `ProblemCatalogue`, `KeyloopProblem` and `ProblemWriter`; the exception handler and status-code pages; T6-11 to T6-13. Commit `USC: T6c problem details`.
+- [ ] **Startup:** write T6-16 to T6-18, run (fail), implement options validation, `TimeZoneStartupCheck` and request timeouts, run (pass). Commit `USC: T6d startup checks and timeouts`.
+- [ ] **Endpoints and acceptance:** write `KeyloopApiFactory`; write T6-19 to T6-39 and T6-44, run (fail), implement `AppointmentEndpoints` and the response mapping, run (pass). Commit `USC: T6e endpoints and acceptance tests`.
 - [ ] Run `scripts/verify.sh`: exit 0.
 - [ ] Settle the contract assumptions: record the observed `traceId` format (V-45) and the no-offset parse result (V-44) in the report.
 
@@ -236,7 +268,7 @@ through `KeyloopApiFactory`. Times are on 2027-01-11, in UTC (= London local, pe
 
 ```bash
 dotnet test tests/Keyloop.Scheduler.Api.Tests                                   # Docker running
-dotnet test tests/Keyloop.Scheduler.Api.Tests -- --filter-trait "Category=Unit"   # parser only
+dotnet test tests/Keyloop.Scheduler.Api.Tests -- --filter-trait "Category=Unit"   # parser and adapter
 
 # manual, against the Compose stack (after `docker compose up -d --build`)
 curl -s -i -X POST http://localhost:8080/appointments \
@@ -253,6 +285,6 @@ with `INVALID_DATE_TIME`.
 
 ## Definition of done
 
-- [ ] AC 1–10 hold; T6-01 to T6-39 pass; a coverage table of contract §4 rows → test IDs pasted into the report.
-- [ ] `project-code-review` in a fresh subagent (diff + api-contract + ADR 0003/0007 + data-model §12) → no blocking findings.
+- [ ] AC 1–11 hold; T6-01 to T6-44 pass; a coverage table of contract §4 rows → test IDs pasted into the report.
+- [ ] `project-code-review` in a fresh subagent (diff + api-contract + ADR 0003/0007 + data-model §12 + code-layout §5) → no blocking findings.
 - [ ] AGENTS.md §8 report, including the remaining AI call for the human to confirm: the framework `415` rewritten to the contract shape.

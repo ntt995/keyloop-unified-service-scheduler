@@ -12,6 +12,10 @@
     three (Domain / Api / Migrator) plus a guard script.
   - Persistence owns the **whole booking-transaction method**.
   - **Minimal APIs**.
+- **Revised 2026-11-29 by human decision** (see [`ai-collaboration.md`](../ai-collaboration.md)
+  Entry 15): Application references only Domain and base .NET. It reports booking outcomes through
+  the `IBookingOutcomeSink` port, and an adapter in the Api writes the log event (§2, §3.2, §3.4,
+  §4, §5).
 
 This document covers Phase 3 item 5: how the four HLD components (`architecture.md` §2.2) and the
 migrator (ADR 0007) map to projects, namespaces and the interfaces between them. The Phase 4 tickets
@@ -30,9 +34,9 @@ Directory.Packages.props         central package management, exact pins
 Keyloop.Scheduler.slnx               solution
 src/
   Keyloop.Scheduler.Domain/          Scheduling rules (pure). No package references
-  Keyloop.Scheduler.Application/     Booking service, queries, ports (interfaces), outcome logging
+  Keyloop.Scheduler.Application/     Booking service, queries, ports (interfaces) incl. the outcome sink. Base .NET only
   Keyloop.Scheduler.Persistence/     Dapper + Npgsql: all SQL, the booking transaction, error mapping
-  Keyloop.Scheduler.Api/             Composition root, Minimal API endpoints, parsing, Problem Details
+  Keyloop.Scheduler.Api/             Composition root, Minimal API endpoints, parsing, Problem Details, outcome log adapter
   Keyloop.Scheduler.Migrator/        DbUp console app; embedded Scripts/000N_*.sql
 tests/
   Keyloop.Scheduler.TestSupport/     PostgresFixture, FakeClock, CapturingLoggerProvider, SeedIds, TestData
@@ -66,7 +70,7 @@ flowchart LR
 | Project | May reference | Must not reference | Packages |
 |---|---|---|---|
 | Domain | nothing | everything else | none |
-| Application | Domain | Persistence, Api, Npgsql, Dapper, ASP.NET Core | `Microsoft.Extensions.Logging.Abstractions` only, from the shared framework version (10.0.x) |
+| Application | Domain | Persistence, Api, Npgsql, Dapper, ASP.NET Core, any logging package | none: Domain and base .NET (`Microsoft.NETCore.App`) only. Outcomes are reported through `IBookingOutcomeSink` (§5) |
 | Persistence | Application (implements its ports), Domain | Api, ASP.NET Core | Npgsql 10.0.4, Dapper 2.1.100 |
 | Api | Application, Persistence (only in `Program.cs` / DI registration), Domain (types only) | Dapper, Npgsql types outside DI registration | `Microsoft.AspNetCore.OpenApi` 10.0.15, `Microsoft.Extensions.ApiDescription.Server` 10.0.15 (T7) |
 | Migrator | nothing | every other project | dbup-postgresql 7.0.1 |
@@ -121,10 +125,12 @@ it's marked as an interface or a static class.
 | `IReferenceDataReader` (interface) | `Task<BookingReferenceData> LoadAsync(CreateAppointmentCommand command, CancellationToken ct)`; `Task<OpeningHours?> GetOpeningHoursAsync(Guid dealershipId, int isoDayOfWeek, CancellationToken ct)`; `Task<BookingResources> LoadResourcesAsync(Guid dealershipId, Guid serviceTypeId, CancellationToken ct)`; `Task<IReadOnlyList<DealershipFacts>> ListDealershipTimeZonesAsync(CancellationToken ct)` | Statements 2–3, plus the startup time-zone check (data-model §9) |
 | `IBookingTransaction` (interface) | `Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request)` | **No `CancellationToken` parameter, on purpose:** booking statements 4–10 must never be cancelled between `COMMIT` and the result (contract §4). Unexpected failures throw (see §4) |
 | `BookingOutcome` | `abstract record BookingOutcome` with **nested** sealed subtypes `BookingOutcome.Created(AppointmentView Appointment)`, `.KeyReused()`, `.Rejected(IReadOnlyList<BookingRuleCode> Rules)`, `.Unavailable(IReadOnlyList<AvailabilityReason> Reasons)`, `.Busy()` | What the Api maps to HTTP. A replay is `Created`, because the contract makes replay identical to the original |
-| `BookingService` | `Task<BookingOutcome> CreateAsync(CreateAppointmentCommand command, CancellationToken ct)` | Booking order of `architecture.md` §3.1, items 2–7 |
+| `BookingService` | `Task<BookingOutcome> CreateAsync(CreateAppointmentCommand command, CancellationToken ct)` | Booking order of `architecture.md` §3.1, items 2–7. Calls `IBookingOutcomeSink.Record` once per call (§5) |
 | `AppointmentQueries` | `Task<AppointmentView?> GetAsync(Guid id, CancellationToken ct)` | FR-5 |
 | `ApplicationServiceCollectionExtensions` | `static IServiceCollection AddApplication(this IServiceCollection services)` | Registers `BookingService` and `AppointmentQueries`. Called by the Api |
-| `BookingLog` | `static partial class` with `[LoggerMessage]` methods; one event, `EventId 1000 "BookingOutcome"` | NFR-7 fields (§5) |
+| `BookingOutcomeKind` | `enum { Confirmed, Replayed, ValidationFailed, KeyReused, Rejected, Unavailable, Busy, Error }` | The §5 `Outcome` values |
+| `BookingOutcomeFacts` | `sealed record BookingOutcomeFacts(BookingOutcomeKind Outcome, string? IdempotencyKey, Guid? DealershipId, Guid? ServiceTypeId, DateTime? StartAtUtc, DateTime? EndAtUtc, IReadOnlyList<string> Reasons, Guid? ServiceBayId, Guid? TechnicianId, TimeSpan LockWait)` | Exactly the §5 facts, nothing else: no exception object, no names or personal data. `null` means unknown (a `400`, or an error before the fact was known). `Reasons` holds contract codes (`ReasonCodes.ToCode`), empty if none. `ServiceBayId`/`TechnicianId` are set only for `Confirmed`/`Replayed`. `LockWait` is zero if the lock was never requested |
+| `IBookingOutcomeSink` (interface) | `void Record(BookingOutcomeFacts facts)` | The outcome-reporting port. Implemented and registered by the Api (`LoggingBookingOutcomeSink`, §3.4) |
 
 ### 3.3 Persistence (`Keyloop.Scheduler.Persistence`)
 
@@ -156,6 +162,8 @@ it's marked as an interface or a static class.
 | `KeyloopProblem` | `record KeyloopProblem(string Type, string Title, int Status, string Detail, string Code, IReadOnlyList<FieldError> Errors, string TraceId)` | The **one** problem schema (contract §5.1, ADR 0008 rule 4) |
 | `ProblemWriter` | `static IResult Problem(HttpContext ctx, string code, IReadOnlyList<FieldError> errors, string detail)` | The only way an error body is written. Sets `traceId` from `Activity.Current` |
 | `AppointmentEndpoints` | `static IEndpointRouteBuilder MapAppointments(this IEndpointRouteBuilder app)` | `POST /appointments`, `GET /appointments/{id}` |
+| `LoggingBookingOutcomeSink` | `sealed class LoggingBookingOutcomeSink(ILogger<LoggingBookingOutcomeSink> logger) : IBookingOutcomeSink` | The only writer of the §5 event. Maps the facts to the §5 properties and chooses the level. Registered in `Program.cs` (composition root) |
+| `BookingLog` | `static partial class` with `[LoggerMessage(EventId = 1000, EventName = "BookingOutcome")]` methods | Owned by the Api, used only by `LoggingBookingOutcomeSink` (§5) |
 
 ### 3.5 Migrator (`Keyloop.Scheduler.Migrator`)
 
@@ -176,8 +184,8 @@ it's marked as an interface or a static class.
 | `TestData` | `static Task<(Guid CustomerId, Guid VehicleId)> AddCustomerWithVehicleAsync(string ownerConnectionString)`; `static Task InsertAppointmentAsync(string ownerConnectionString, …)` | Arranges data as the owner. The seed is not changed |
 
 Helpers that stay inside one test project are not listed here: `KeyloopApiFactory` and
-`ProblemAssert` (Api.Tests), `ParallelSender` (Api.Tests, T8) and the port fakes
-(Application.Tests).
+`ProblemAssert` (Api.Tests), `ParallelSender` (Api.Tests, T8) and the port fakes, including a
+recording `IBookingOutcomeSink` (Application.Tests).
 
 ## 4. Error flow across layers
 
@@ -189,7 +197,8 @@ Helpers that stay inside one test project are not listed here: `KeyloopApiFactor
     violation, unexpected insert conflict), it logs one Error entry with the specifics (for example
     the dealership ID) before it throws (ADR 0007 rule 2b). Tests that need "the error log naming X"
     assert on this entry, whose category is `Keyloop.Scheduler.Persistence.*`.
-  - Application logs the `BookingOutcome` event with outcome `Error` (NFR-7) and rethrows.
+  - Application records outcome `Error` through `IBookingOutcomeSink` (NFR-7, §5) and rethrows.
+    The Api adapter writes that event at Error level. The exception object is not part of it.
   - The Api exception handler logs the exception once, with the trace ID, and writes
     `500 INTERNAL_ERROR` through `ProblemWriter`.
   - Nothing else catches exceptions (AGENTS.md §6: no silent swallowing).
@@ -207,8 +216,17 @@ Named properties:
 
 The trace ID comes from the logging scope (`Activity.Current`), not a property. IDs only, no names.
 
-Application writes the event for every outcome except `ValidationFailed`, which the Api writes,
-because stage 1 runs there. For a `400` the fields that failed to parse are left empty.
+**Who writes it.** Application decides the outcome and supplies the facts; the Api emits the event.
+- `BookingService` calls `IBookingOutcomeSink.Record` once per booking request, with a
+  `BookingOutcomeFacts` (§3.2) built at the point where it knows the facts. That includes outcome
+  `Error`, recorded before it rethrows (§4).
+- The Api records `ValidationFailed` through the same sink, because stage 1 runs there, so there is
+  one event path. For a `400` the fields that failed to parse are left empty (`null` in the facts).
+- `LoggingBookingOutcomeSink` (Api, §3.4) uses the existing logging pipeline. It owns `BookingLog`
+  (the `[LoggerMessage]` method), the level, and the mapping to the properties above: `Reasons` joined
+  with commas, `LockWait` in milliseconds as `LockWaitMs`.
+
+Application references no logging package (§2).
 
 ## 6. Conventions
 
@@ -224,15 +242,18 @@ because stage 1 runs there. For a `400` the fields that failed to parse are left
 
 ### Assumptions
 - `Microsoft.Extensions.Logging.Abstractions` (for `ILogger` and `[LoggerMessage]`) can be
-  referenced by Application from the .NET 10 shared framework, with no new package — status: open
-  (T1 checks that the referenced version is 10.0.x)
+  referenced by Application from the .NET 10 shared framework, with no new package — status:
+  rejected (T1, 2026-11-29: a scratch build of Application using it fails with CS0234/CS0246; the
+  assembly ships in `Microsoft.AspNetCore.App`, not `Microsoft.NETCore.App`). Replaced by the
+  `IBookingOutcomeSink` port and the Api adapter (§5)
 - `Utf8JsonReader` lets the parser collect every field error in one pass, including duplicate and
   unknown properties — status: open (T6 tests)
 
 ### Risks
 - **Pass-through layers:** with Persistence owning the transaction, Application is thin. Low
   impact; this is the trade-off accepted with the five-project layout. Mitigation: Application keeps
-  real logic (booking order, stage-3 evaluation, outcome logging) with its own tests (T5).
+  real logic (booking order, stage-3 evaluation, deciding and reporting each outcome through
+  `IBookingOutcomeSink`) with its own tests (T5).
 - **Interface drift between tickets:** medium likelihood, medium impact. Mitigation: §3 is the
   single list of names. Tickets link here, and the builder check compares them.
 
@@ -242,4 +263,7 @@ because stage 1 runs there. For a `400` the fields that failed to parse are left
   4–10 → `BookingTransaction.ExecuteAsync`.
 - Traced every contract §4 outcome to a `BookingOutcome` or exception path (§4 above), and every
   ADR 0007 rule 4 row to `InsertErrorMapper`.
+- Revision 2026-11-29: listed the local SDK's shared frameworks (`ls <dotnet>/shared/*/10.0.*/`).
+  `Microsoft.Extensions.Logging.Abstractions.dll` is in `Microsoft.AspNetCore.App` and absent from
+  `Microsoft.NETCore.App`, which agrees with T1's finding.
 - Not verified: no code yet. Compile-level checks happen in T1 (references) and T3–T6 (signatures).

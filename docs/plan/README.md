@@ -27,7 +27,7 @@
 | [T2](T2-database-migrator-compose.md) | Database, migrator, Compose, test fixture | Migrator, TestSupport, Persistence.Tests | T1 | `docker compose up` migrates a clean volume; schema, privilege and backstop tests green |
 | [T3](T3-domain-rules.md) | Domain: pure scheduling rules | Domain, Domain.Tests | T1 | Interval, opening hours and DST, stage-3 rules, pick, fingerprint unit-tested |
 | [T4](T4-persistence.md) | Persistence: SQL and the booking transaction | Application (ports), Persistence, Persistence.Tests | T2, T3 | Lock protocol, rule-4 mapping and timeouts proven against real PostgreSQL |
-| [T5](T5-application.md) | Application: booking orchestration and outcome log | Application, Application.Tests | T3, T4 | Booking order, replay-before-time-rules, outcome log proven with fake ports |
+| [T5](T5-application.md) | Application: booking orchestration and outcome reporting | Application, Application.Tests | T3, T4 | Booking order, replay-before-time-rules, one outcome record per request proven with fake ports and a fake sink |
 | [T6](T6-api.md) | Api: endpoints, parser, Problem Details, startup checks | Api, Api.Tests | T5 | AC-1 to AC-6 and AC-8 to AC-13 pass over HTTP; every contract §4 row tested |
 | [T7](T7-openapi.md) | OpenAPI document (ADR 0008) | Api, Api.Tests, `docs/api/` | T6 | Generated and committed `openapi.json` agrees with the contract |
 | [T8](T8-system-verification.md) | System verification: concurrency over HTTP | Api.Tests, `docs/verification/` | T6 | AC-7, the ADR 0007 contention suite, pool exhaustion, NFR-4 timings recorded |
@@ -113,7 +113,9 @@ ticket that owns the code.
 ## 4. Traceability: every test the design names → exactly one owning ticket
 
 Some tests are also exercised at another level ("also"). The owning ticket is the one whose
-Definition of done depends on it.
+Definition of done depends on it. V-43 is the one exception: it is split into two halves with one
+owner each, because Application supplies the outcome facts and the Api emits the event
+(code-layout §5, revised 2026-11-29).
 
 | ID | Test or check (source) | Owner | Also |
 |---|---|---|---|
@@ -160,7 +162,7 @@ Definition of done depends on it.
 | V-40 | No-leak check on every error response; `traceId` present (contract §10) | T6 | — |
 | V-41 | NFR-2: restart after confirm, record still readable | T9 | — |
 | V-42 | NFR-4: booking p95 < 500 ms, read p95 < 300 ms, measured | T8 | — |
-| V-43 | NFR-7: one structured outcome event per booking with the §7 fields, no personal data | T5 | T6 (trace ID), T8 (lock wait) |
+| V-43 | NFR-7: one structured outcome event per booking with the §7 fields, no personal data. T5 owns the facts, recorded once per request through `IBookingOutcomeSink`; T6 owns emitting the log event (fields, level, trace ID) | T5, T6 | T8 (lock wait) |
 | V-44 | Contract assumption: `DateTimeOffset` without an offset is never read as local time | T6 | — |
 | V-45 | Contract assumption: `traceId` format matches the framework default | T6 | — |
 | V-46 | Contract assumption: `Retry-After: 1` is sensible (burst clears in about 1 s) | T8 | — |
@@ -209,8 +211,8 @@ Definition of done depends on it.
   (parser, problems, endpoints, acceptance) and can be committed and reviewed in that order.
 
 ### Verification
-- See §4: each of V-01 to V-51 has exactly one owner. A builder-check subagent cross-checked the
-  list against the design docs and found gaps, now fixed (V-01/V-38 split, V-47 and V-48 given
+- See §4: each of V-01 to V-51 has exactly one owner (V-43: one per half, see §4). A
+  builder-check subagent cross-checked the list against the design docs and found gaps, now fixed (V-01/V-38 split, V-47 and V-48 given
   real tests, V-49 owner moved, V-29 integration rows added). Details are in Entry 10 of the
   collaboration log.
 - Not verified: nothing in this plan has been built. Each ticket's "How to test" section is the
