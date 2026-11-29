@@ -3,13 +3,17 @@ using Microsoft.Extensions.Logging;
 
 namespace Keyloop.Scheduler.TestSupport;
 
-/// <summary>One log call, with the structured state that NFR-7 assertions read.</summary>
+/// <summary>
+/// One log call, with the structured state that NFR-7 assertions read. <c>Category</c> is the name
+/// the logger was created with, so a test can assert on, say, a Persistence entry (code-layout section 4).
+/// </summary>
 public sealed record CapturedLog(
     LogLevel Level,
     EventId EventId,
     string Message,
     IReadOnlyDictionary<string, object?> State,
-    string? TraceId);
+    string? TraceId,
+    string Category);
 
 /// <summary>
 /// An <see cref="ILoggerProvider"/> that keeps every entry in memory (ADR 0009 decision 5). The
@@ -32,7 +36,7 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
         }
     }
 
-    public ILogger CreateLogger(string categoryName) => new CapturingLogger(this);
+    public ILogger CreateLogger(string categoryName) => new CapturingLogger(this, categoryName);
 
     public void Dispose()
     {
@@ -46,7 +50,7 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
         }
     }
 
-    private sealed class CapturingLogger(CapturingLoggerProvider owner) : ILogger
+    private sealed class CapturingLogger(CapturingLoggerProvider owner, string category) : ILogger
     {
         // Scopes are not captured: the trace ID comes from Activity.Current.
         public IDisposable? BeginScope<TState>(TState state)
@@ -77,7 +81,8 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
                 eventId,
                 formatter(state, exception),
                 properties,
-                Activity.Current?.TraceId.ToString()));
+                Activity.Current?.TraceId.ToString(),
+                category));
         }
     }
 }

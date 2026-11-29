@@ -62,6 +62,34 @@ public class MigrationTests(PostgresFixture fixture)
         Assert.DoesNotContain(password, log.ToString());
     }
 
+    [Fact(DisplayName = "ADR 0007 Part 2 Run__ScriptFailsPartway__NothingOfThatScriptRemains")]
+    public async Task Run__ScriptFailsPartway__NothingOfThatScriptRemains()
+    {
+        await using var isolated = await fixture.CreateIsolatedDatabaseAsync();
+        var owner = isolated.OwnerConnectionString;
+
+        // Back to an empty schema, with a table in the way of the last CREATE TABLE in 0001. The
+        // statements before it succeed, so only a transaction round the whole script undoes them.
+        Assert.Null(await Db.SqlStateOfAsync(
+            owner,
+            "DROP SCHEMA scheduler CASCADE; CREATE SCHEMA scheduler; CREATE TABLE scheduler.appointment (id integer)"));
+        using var log = new StringWriter();
+
+        var exitCode = MigrationRunner.Run(owner, log);
+
+        Assert.NotEqual(0, exitCode);
+        // 42P07, duplicate table: it failed where intended. A failure to connect would also leave
+        // no dealership table, and would prove nothing.
+        Assert.Contains("42P07", log.ToString());
+        Assert.True(
+            await Db.ScalarAsync<bool>(owner, "SELECT to_regclass('scheduler.dealership') IS NULL"),
+            "0001 failed, but a table it had already created is still there.");
+
+        // Nothing is left half done, so once the cause is gone a plain re-run succeeds.
+        Assert.Null(await Db.SqlStateOfAsync(owner, "DROP TABLE scheduler.appointment"));
+        Assert.Equal(0, MigrationRunner.Run(owner, TextWriter.Null));
+    }
+
     [Fact(DisplayName = "Fixture CreateIsolatedDatabase__NewDatabase__MigratedGrantedAndDroppedOnDispose")]
     public async Task CreateIsolatedDatabase__NewDatabase__MigratedGrantedAndDroppedOnDispose()
     {

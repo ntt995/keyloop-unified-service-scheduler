@@ -59,9 +59,11 @@ errors go through one writer so none can leak internals (NFR-6).
     `415 UNSUPPORTED_MEDIA_TYPE`. Both the handler's own check and the routing path then give the
     contract shape. (**AI call**: it keeps T7's `Accepts` metadata without depending on whether
     routing short-circuits; T6-13 tests it, and it's re-run after T7.)
-  - **Test isolation:** `[assembly: CollectionBehavior(DisableTestParallelization = true)]` in
-    `Api.Tests` (ADR 0009 rule 3). Each test calls `fixture.ResetAsync()` and sets the clock in
-    its arrange step.
+  - **Test isolation:** `[assembly: Parallelization(Mode = ParallelMode.None)]` (`Xunit.v3`,
+    `Xunit.Sdk`) in `Api.Tests` (ADR 0009 rule 3). The rule's literal form,
+    `CollectionBehavior(DisableTestParallelization = true)`, is a CS0619 compile error on xunit.v3
+    4.0.3. The intent is unchanged: integration assemblies run one test at a time. Each test calls
+    `fixture.ResetAsync()` and sets the clock in its arrange step.
 - **`traceId`:** `Activity.Current?.Id ?? HttpContext.TraceIdentifier`. A test pins the format
   (V-45).
 - **Outcome log adapter** (code-layout §5): `LoggingBookingOutcomeSink.Record(facts)` makes exactly

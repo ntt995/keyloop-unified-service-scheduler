@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # The local gate (ADR 0009 decision 8). Runs the steps in order and stops at the first failure.
 #
-#   ./scripts/verify.sh                          full gate; integration tests need Docker
-#   VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh   unit tests only, no Docker
+#   ./scripts/verify.sh                             full gate; integration tests need Docker
+#   VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh   unit tests only; Docker isn't required
+#
+# "Not required" doesn't mean "not used". When Docker is reachable, a unit-only run still tries to
+# start containers: xUnit creates the PostgreSQL fixture even if no selected test needs it, and one
+# TestSupport unit test starts an image that can't exist. Unit tests don't fail if that goes wrong.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

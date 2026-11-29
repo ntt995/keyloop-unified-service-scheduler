@@ -29,10 +29,20 @@ public sealed class PostgresFixture : IAsyncLifetime
     private readonly string _ownerPassword = NewPassword();
     private readonly string _appPassword = NewPassword();
 
+    private readonly string _image;
+
     private PostgreSqlContainer? _container;
-    private DockerUnavailableException? _dockerUnavailable;
+    private Exception? _startFailure;
     private string? _ownerConnectionString;
     private string? _appConnectionString;
+
+    public PostgresFixture()
+        : this(Image)
+    {
+    }
+
+    // Lets a test give an image that can't be started, to exercise the start-up failure path.
+    internal PostgresFixture(string image) => _image = image;
 
     /// <summary>Connects as <c>scheduler_owner</c>, for arranging data and faults. Never the code under test.</summary>
     public string OwnerConnectionString => _ownerConnectionString ?? throw NotAvailable();
@@ -42,51 +52,29 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        var initScript = FindInitScript();
-
         try
         {
-            _container = new PostgreSqlBuilder(Image)
-                .WithDatabase(DatabaseName)
-                .WithUsername(SuperuserName)
-                .WithPassword(_superuserPassword)
-                .WithEnvironment("SCHEDULER_OWNER_PASSWORD", _ownerPassword)
-                .WithEnvironment("SCHEDULER_APP_PASSWORD", _appPassword)
-                .WithResourceMapping(FilePath.Of(initScript.FullName), DirectoryPath.Of(InitScriptDirectory), fileMode: ExecutableByAll)
-                .Build();
-
-            await _container.StartAsync();
+            await StartAsync();
         }
-        catch (DockerUnavailableException ex)
+        catch (Exception ex)
         {
             // Not thrown here. xUnit creates an assembly fixture even when the test filter selects
-            // no test that uses it, so throwing would fail this assembly's unit tests too, and
-            // they must run without Docker. The first test that asks for the database gets the error.
-            _dockerUnavailable = ex;
-            return;
-        }
-
-        try
-        {
-            var owner = ConnectionString(DatabaseName, OwnerRole, _ownerPassword);
-            Migrate(owner);
-
-            _ownerConnectionString = owner;
-            _appConnectionString = ConnectionString(DatabaseName, AppRole, _appPassword);
-        }
-        catch
-        {
-            await DisposeAsync();
-            throw;
+            // no test that uses it, so anything thrown here would fail this assembly's unit tests
+            // too, and they need no database. It isn't lost: each member that needs the database
+            // throws, with this as the cause.
+            _startFailure = ex;
+            await RemovePartialContainerAsync();
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_container is not null)
+        // Cleared first, so a container whose disposal failed isn't disposed a second time.
+        var container = _container;
+        _container = null;
+        if (container is not null)
         {
-            await _container.DisposeAsync();
-            _container = null;
+            await container.DisposeAsync();
         }
 
         // Pooled connections to the container that just went away are of no use to anyone.
@@ -139,6 +127,40 @@ public sealed class PostgresFixture : IAsyncLifetime
         }
     }
 
+    private async Task StartAsync()
+    {
+        _container = new PostgreSqlBuilder(_image)
+            .WithDatabase(DatabaseName)
+            .WithUsername(SuperuserName)
+            .WithPassword(_superuserPassword)
+            .WithEnvironment("SCHEDULER_OWNER_PASSWORD", _ownerPassword)
+            .WithEnvironment("SCHEDULER_APP_PASSWORD", _appPassword)
+            .WithResourceMapping(FilePath.Of(FindInitScript().FullName), DirectoryPath.Of(InitScriptDirectory), fileMode: ExecutableByAll)
+            .Build();
+
+        await _container.StartAsync();
+
+        var owner = ConnectionString(DatabaseName, OwnerRole, _ownerPassword);
+        Migrate(owner);
+
+        // Set last: a non-null connection string means the database is ready to use.
+        _ownerConnectionString = owner;
+        _appConnectionString = ConnectionString(DatabaseName, AppRole, _appPassword);
+    }
+
+    private async Task RemovePartialContainerAsync()
+    {
+        try
+        {
+            await DisposeAsync();
+        }
+        catch (Exception cleanupFailure)
+        {
+            // Throwing would take the unit tests down again, so both causes travel together.
+            _startFailure = new AggregateException(_startFailure!, cleanupFailure);
+        }
+    }
+
     private static UnixFileModes ExecutableByAll =>
         UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute
         | UnixFileModes.GroupRead | UnixFileModes.GroupExecute
@@ -178,16 +200,21 @@ public sealed class PostgresFixture : IAsyncLifetime
             $"Keyloop.Scheduler.slnx was not found above {AppContext.BaseDirectory}, so {InitScriptName} can't be located.");
     }
 
-    private PostgreSqlContainer Started() => _container is not null && _dockerUnavailable is null
+    private PostgreSqlContainer Started() => _startFailure is null && _container is not null
         ? _container
         : throw NotAvailable();
 
-    private InvalidOperationException NotAvailable() => _dockerUnavailable is null
-        ? new InvalidOperationException("PostgresFixture has not been initialised.")
-        : new InvalidOperationException(
+    private InvalidOperationException NotAvailable() => _startFailure switch
+    {
+        null => new("PostgresFixture has not been initialised."),
+        DockerUnavailableException => new(
             "Integration tests need Docker, and Testcontainers could not reach it. "
-            + "Start Docker, or run only the tests that need none: VERIFY_SKIP_INTEGRATION=1 scripts/verify.sh.",
-            _dockerUnavailable);
+            + "Start Docker, or run only the unit tests: VERIFY_SKIP_INTEGRATION=1 scripts/verify.sh.",
+            _startFailure),
+        _ => new(
+            $"PostgresFixture could not start PostgreSQL. {_startFailure.GetType().Name}: {_startFailure.Message}",
+            _startFailure),
+    };
 
     private string ConnectionString(string database, string username, string password)
     {

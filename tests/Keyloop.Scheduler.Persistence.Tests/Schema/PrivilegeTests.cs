@@ -8,6 +8,93 @@ namespace Keyloop.Scheduler.Persistence.Tests.Schema;
 [Trait("Category", "Integration")]
 public class PrivilegeTests(PostgresFixture fixture)
 {
+    // data-model section 7: what scheduler_app holds on each relation in the schema, and nothing
+    // else. Every relation is listed, so a new one fails the test until someone decides its access.
+    private static readonly string[] AppPrivilegeMatrix =
+    [
+        "appointment: INSERT, SELECT",
+        "customer: SELECT",
+        "dealership: SELECT",
+        "dealership_booking_lock: SELECT, UPDATE",
+        "dealership_opening_hours: SELECT",
+        "schemaversions: none",
+        "schemaversions_schemaversionsid_seq: none",
+        "service_bay: SELECT",
+        "service_type: SELECT",
+        "technician: SELECT",
+        "technician_qualification: SELECT",
+        "vehicle: SELECT",
+    ];
+
+    // Effective privileges, so a grant to PUBLIC or through a role membership counts too.
+    private const string EffectiveAppPrivilegesSql =
+        """
+        WITH relation AS (
+          SELECT c.oid, c.relname, c.relkind
+          FROM pg_class AS c
+          JOIN pg_namespace AS n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'scheduler' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+        ),
+        held AS (
+          -- On the whole relation.
+          SELECT r.oid, p.name AS privilege
+          FROM relation AS r
+          CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE',
+                                  'REFERENCES', 'TRIGGER', 'MAINTAIN']) AS p(name)
+          WHERE has_table_privilege('scheduler_app', r.oid, p.name)
+          UNION ALL
+          -- On single columns, where the same privilege isn't held on the whole relation.
+          SELECT r.oid, format('%s(%s)', p.name, a.attname)
+          FROM relation AS r
+          JOIN pg_attribute AS a ON a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
+          CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p(name)
+          WHERE has_column_privilege('scheduler_app', r.oid, a.attnum, p.name)
+            AND NOT has_table_privilege('scheduler_app', r.oid, p.name)
+          UNION ALL
+          -- USAGE exists for sequences only, and the function rejects anything else.
+          SELECT r.oid, 'USAGE'
+          FROM relation AS r
+          WHERE CASE WHEN r.relkind = 'S' THEN has_sequence_privilege('scheduler_app', r.oid, 'USAGE') ELSE false END
+        )
+        SELECT r.relname || ': ' || coalesce(string_agg(h.privilege, ', ' ORDER BY h.privilege COLLATE "C"), 'none')
+        FROM relation AS r
+        LEFT JOIN held AS h ON h.oid = r.oid
+        GROUP BY r.relname
+        ORDER BY r.relname COLLATE "C"
+        """;
+
+    [Fact(DisplayName = "T2-07 AppRole__EveryRelationInTheSchema__HoldsExactlyTheDataModelPrivileges")]
+    public async Task AppRole__EveryRelationInTheSchema__HoldsExactlyTheDataModelPrivileges()
+    {
+        var actual = await Db.QueryAsync(
+            fixture.OwnerConnectionString, EffectiveAppPrivilegesSql, reader => reader.GetString(0));
+
+        Assert.Equal(AppPrivilegeMatrix, actual);
+    }
+
+    [Fact(DisplayName = "AC 3 Roles__OwnerAndApp__HaveNoSuperuserCreateDbCreateRoleOrBypassRls")]
+    public async Task Roles__OwnerAndApp__HaveNoSuperuserCreateDbCreateRoleOrBypassRls()
+    {
+        var roles = await Db.QueryAsync(
+            fixture.OwnerConnectionString,
+            """
+            SELECT rolname, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls
+            FROM pg_roles
+            WHERE rolname IN ('scheduler_owner', 'scheduler_app')
+            ORDER BY rolname
+            """,
+            reader => (
+                Name: reader.GetString(0),
+                Superuser: reader.GetBoolean(1),
+                CreateDb: reader.GetBoolean(2),
+                CreateRole: reader.GetBoolean(3),
+                BypassRls: reader.GetBoolean(4)));
+
+        Assert.Equal(
+            [("scheduler_app", false, false, false, false), ("scheduler_owner", false, false, false, false)],
+            roles);
+    }
+
     // 42501 is insufficient_privilege. A null SQLSTATE means the statement must succeed.
     [Theory(DisplayName = "T2-07 AppRole__Statement__ExpectedOutcome")]
     [InlineData("CREATE TABLE scheduler.scratch (id int)", "42501")]

@@ -29,6 +29,20 @@ public class CapturingLoggerProviderTests
     }
 
     [Fact]
+    public void Log__LoggersOfTwoCategories__EachEntryKeepsTheCategoryOfItsLogger()
+    {
+        using var provider = new CapturingLoggerProvider();
+
+        LogBooked(provider.CreateLogger("Keyloop.Scheduler.Persistence.BookingTransaction"), Guid.Empty, null);
+        LogBooked(provider.CreateLogger("Keyloop.Scheduler.Api.Other"), Guid.Empty, null);
+
+        Assert.Collection(
+            provider.Entries,
+            first => Assert.Equal("Keyloop.Scheduler.Persistence.BookingTransaction", first.Category),
+            second => Assert.Equal("Keyloop.Scheduler.Api.Other", second.Category));
+    }
+
+    [Fact]
     public void Log__NoActivity__TraceIdIsNull()
     {
         using var provider = new CapturingLoggerProvider();
