@@ -1,6 +1,6 @@
 # High-Level Design — The Unified Service Scheduler
 
-- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance
+- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance; amended 2026-11-29: Q-2 marked resolved (data-model §10.4)
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md) (approved), [`capacity.md`](capacity.md) (approved)
 - **Decisions:** each significant choice is an ADR (all `Accepted` 2026-11-28). This document links to them
@@ -293,7 +293,7 @@ never the repo (AGENTS.md §9).
 | ID | Question | Recommendation | Impact |
 |---|---|---|---|
 | Q-1 | When a booking was **rejected**, should a retry with the same key replay the rejection, or re-evaluate? | **Resolved 2026-11-28 (human): Option A.** The key and request fingerprint are stored with the confirmed appointment only; a rejected request retried with the same key is evaluated again. No separate key store or cleanup job. NFR-3 reworded and AC-13 added in `requirements.md`; C-15 rejected in `capacity.md` | — |
-| Q-2 | Deterministic pick rule (A-4) | Lowest bay and technician by a stable ordering, for testability. A smarter rule (e.g. balance technician load) is future work | Phase 3 detail; affects test expectations only |
+| Q-2 | Deterministic pick rule (A-4) | **Resolved 2026-11-29 (human, with `data-model.md`):** lowest bay `code`, then lowest technician `code`, compared ordinally in C# ([`data-model.md` §10.4](data-model.md#104-deterministic-pick-resolves-architecture-q-2)). A smarter rule (e.g. balance technician load) is future work | — |
 
 ---
 
