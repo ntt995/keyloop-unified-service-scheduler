@@ -105,7 +105,18 @@ flowchart LR
 ./scripts/verify.sh                       # full gate (Docker running)
 VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh   # without Docker: unit tests only
 dotnet list package --include-transitive | grep -E 'Microsoft\.[A-Za-z.]+ +11\.' && echo "FAIL: 11.x found" || echo "no 11.x"
+
+# Running tests by trait (MTP mode, SDK 10.0.201, xunit.v3 4.0.3). Checked against
+# `dotnet test --help` and Microsoft Learn "Migrate from VSTest to Microsoft.Testing.Platform".
+dotnet test --solution Keyloop.Scheduler.slnx --no-build -c Release --filter-trait "Category=Unit"
 ```
+
+`--filter-trait "name=value"` is an xunit.v3 option that `dotnet test` forwards to each test
+project. In MTP mode the extra `--` before it is optional (`dotnet test -- --filter-trait ...` also
+works). xunit.v3 4.0.3 also accepts the VSTest-style `--filter "Category=Unit"` in MTP mode, and both
+select the same 7 tests. The script uses `--filter-trait`. A filter that matches no test in a project
+makes that project report "zero tests ran" and exit with code 8, so every test project keeps at
+least one test for each trait the script filters on.
 
 Expected: `verify.sh` ends with `ALL CHECKS PASSED` (the script prints this last). The `grep` prints
 `no 11.x`.

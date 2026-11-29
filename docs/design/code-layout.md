@@ -48,8 +48,8 @@ scripts/verify.sh                the local gate (ADR 0009 rule 8)
 docs/api/openapi.json            generated, committed (ADR 0008)
 ```
 
-The solution file format (`.slnx` or `.sln`) is whatever `dotnet new sln` creates on SDK 10.0.201.
-T1 records which one.
+The solution file is `Keyloop.Scheduler.slnx`. `dotnet new sln` on SDK 10.0.201 creates the `.slnx`
+format (recorded by T1, 2026-11-29).
 
 ## 2. Reference direction
 
