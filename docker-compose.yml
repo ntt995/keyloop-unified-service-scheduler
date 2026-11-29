@@ -1,0 +1,50 @@
+# The local runtime (ADR 0006): PostgreSQL, then the one-shot migrator, then the API
+# (ADR 0007 Part 2). Passwords come from the git-ignored .env file: copy .env.example to .env
+# and set your own values.
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: scheduler
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      SCHEDULER_OWNER_PASSWORD: ${SCHEDULER_OWNER_PASSWORD:?set SCHEDULER_OWNER_PASSWORD in .env}
+      SCHEDULER_APP_PASSWORD: ${SCHEDULER_APP_PASSWORD:?set SCHEDULER_APP_PASSWORD in .env}
+    volumes:
+      # Runs once, on an empty data volume.
+      - ./deploy/postgres/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+      # The postgres 18 images keep their data in a version folder below this path.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h localhost makes the check use TCP. While the init script runs, the image's temporary
+      # server listens on the Unix socket only, so a socket check reports healthy too early.
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "postgres", "-d", "scheduler"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrator:
+    build:
+      context: .
+      dockerfile: deploy/migrator.Dockerfile
+    environment:
+      SCHEDULER_OWNER_CONNECTION: Host=postgres;Database=scheduler;Username=scheduler_owner;Password=${SCHEDULER_OWNER_PASSWORD:?set SCHEDULER_OWNER_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/api.Dockerfile
+    environment:
+      Persistence__ConnectionString: Host=postgres;Database=scheduler;Username=scheduler_app;Password=${SCHEDULER_APP_PASSWORD:?set SCHEDULER_APP_PASSWORD in .env}
+      Persistence__LockTimeoutMs: "3000"
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:

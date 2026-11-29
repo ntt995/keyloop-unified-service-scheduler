@@ -7,6 +7,13 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- MigrationRunner.Run applies the real embedded scripts to the test database (ADR 0009
+         decision 3). code-layout section 2 limits what src projects may reference, not tests. -->
+    <ProjectReference Include="..\..\src\Keyloop.Scheduler.Migrator\Keyloop.Scheduler.Migrator.csproj" />
   </ItemGroup>
 
 </Project>

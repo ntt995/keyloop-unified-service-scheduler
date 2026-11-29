@@ -8,4 +8,10 @@
     <PackageReference Include="dbup-postgresql" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- LogicalName makes the resource name equal to the file name, so the DbUp journal records
+         "0001_schema.sql" and not a namespace-dependent name. -->
+    <EmbeddedResource Include="Scripts\*.sql" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>
