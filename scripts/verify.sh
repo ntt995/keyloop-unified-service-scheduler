@@ -51,11 +51,13 @@ if ! grep -qE '^ *> ' <<<"$packages"; then
 fi
 
 # No Microsoft.* package may resolve to 11.x. It would need .NET 11 or pull 11.x packages in.
-if ! awk '
+# The listing repeats a package once per project, so the offenders are de-duplicated.
+offenders="$(awk '
   $1 == ">" && $2 ~ /^Microsoft\./ {
-    for (i = 3; i <= NF; i++) if ($i ~ /^11\./) { print "FAIL: " $2 " " $i; found = 1 }
-  }
-  END { exit found }' <<<"$packages"; then
+    for (i = 3; i <= NF; i++) if ($i ~ /^11\./) print $2 " " $i
+  }' <<<"$packages" | sort -u)"
+if [[ -n "$offenders" ]]; then
+  echo "$offenders" | sed 's/^/FAIL: /' >&2
   echo "FAIL: a Microsoft.* package resolves to 11.x" >&2
   exit 1
 fi
@@ -66,12 +68,13 @@ if [[ -z "$pins" ]]; then
   echo "FAIL: no <PackageVersion> pins found in Directory.Packages.props" >&2
   exit 1
 fi
-if ! awk '
+drift="$(awk '
   NR == FNR { pinned[$1] = $2; next }
   $1 == ">" && ($2 in pinned) && $NF != pinned[$2] {
-    print "FAIL: " $2 " resolves to " $NF ", pinned " pinned[$2]; drift = 1
-  }
-  END { exit drift }' <(echo "$pins") <(echo "$packages"); then
+    print $2 " resolves to " $NF ", pinned " pinned[$2]
+  }' <(echo "$pins") <(echo "$packages") | sort -u)"
+if [[ -n "$drift" ]]; then
+  echo "$drift" | sed 's/^/FAIL: /' >&2
   echo "FAIL: a pinned package resolves to a different version" >&2
   exit 1
 fi
