@@ -26,8 +26,11 @@ internal static partial class UnhandledExceptionHandler
                     .CreateLogger(typeof(UnhandledExceptionHandler).FullName!),
                 failure));
 
-        return ProblemWriter.Problem(ctx, ProblemCodes.InternalError, [], Detail).ExecuteAsync(ctx);
+        return InternalError(ctx).ExecuteAsync(ctx);
     }
+
+    public static IResult InternalError(HttpContext ctx) =>
+        ProblemWriter.Problem(ctx, ProblemCodes.InternalError, [], Detail);
 
     // The trace ID isn't a property: the logging scope carries it, as on every entry of the request.
     [LoggerMessage(

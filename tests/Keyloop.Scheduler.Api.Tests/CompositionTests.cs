@@ -1,10 +1,8 @@
 using Keyloop.Scheduler.Application;
 using Keyloop.Scheduler.Domain;
 using Keyloop.Scheduler.TestSupport;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace Keyloop.Scheduler.Api.Tests;
@@ -18,13 +16,12 @@ public class CompositionTests
     // T5-22
     public void Program__PortsSupplied__ResolvesTheApplicationServicesAsSingletons()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => services
-                .AddSingleton<IAppointmentReader, UnusedPorts>()
-                .AddSingleton<IReferenceDataReader, UnusedPorts>()
-                .AddSingleton<IBookingTransaction, UnusedPorts>()
-                .AddSingleton<IBookingOutcomeSink, UnusedPorts>()
-                .AddSingleton<TimeProvider>(new FakeClock(DateTimeOffset.UnixEpoch))));
+        using var factory = NoDatabase(services => services
+            .AddSingleton<IAppointmentReader, UnusedPorts>()
+            .AddSingleton<IReferenceDataReader, UnusedPorts>()
+            .AddSingleton<IBookingTransaction, UnusedPorts>()
+            .AddSingleton<IBookingOutcomeSink, UnusedPorts>()
+            .AddSingleton<TimeProvider>(new FakeClock(DateTimeOffset.UnixEpoch)));
 
         var booking = factory.Services.GetRequiredService<BookingService>();
         var queries = factory.Services.GetRequiredService<AppointmentQueries>();
@@ -34,15 +31,31 @@ public class CompositionTests
     }
 
     [Fact]
-    // T5-23: T4 and T6 register the ports. Until then the app must still start, also in
-    // Development, where ASP.NET Core checks registrations when it builds the app.
-    public void Program__PortsNotRegisteredYet__StillStartsInDevelopment()
+    // Replaces T5-23. In Development, ASP.NET Core checks every registration when it builds the app.
+    // Only the start-up check's reader is faked; the data source never connects here.
+    public void Program__RealRegistrations__StartsInDevelopment()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(
-            builder => builder.UseEnvironment("Development"));
+        using var factory = NoDatabase(services => services.AddSingleton<IReferenceDataReader, UnusedPorts>());
 
         Assert.NotNull(factory.Services);
     }
+
+    [Fact]
+    // The Application services are plain registrations, so a missing dependency stops start-up
+    // instead of failing the first booking.
+    public void Program__OutcomeSinkNotRegistered__FailsToStartInDevelopment()
+    {
+        using var factory = NoDatabase(services => services
+            .AddSingleton<IReferenceDataReader, UnusedPorts>()
+            .RemoveAll<IBookingOutcomeSink>());
+
+        var failure = Assert.ThrowsAny<Exception>(() => factory.Services);
+
+        Assert.Contains(nameof(IBookingOutcomeSink), failure.ToString(), StringComparison.Ordinal);
+    }
+
+    private static KeyloopApiFactory NoDatabase(Action<IServiceCollection> replace) =>
+        new KeyloopApiFactory("Host=no-database.invalid;Database=unused;Username=unused").WithServices(replace);
 
     // Composition only constructs the services. Nothing calls a port.
     private sealed class UnusedPorts :
@@ -62,8 +75,9 @@ public class CompositionTests
         public Task<BookingResources> LoadResourcesAsync(Guid dealershipId, Guid serviceTypeId, CancellationToken ct) =>
             throw new NotSupportedException();
 
+        // Asked at start-up by the time-zone check.
         public Task<IReadOnlyList<DealershipFacts>> ListDealershipTimeZonesAsync(CancellationToken ct) =>
-            throw new NotSupportedException();
+            Task.FromResult<IReadOnlyList<DealershipFacts>>([]);
 
         public Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request) =>
             throw new NotSupportedException();
