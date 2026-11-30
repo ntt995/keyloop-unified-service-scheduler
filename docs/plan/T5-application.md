@@ -105,7 +105,7 @@ each row against T4's code and tests.
 | I-D | `AppointmentView` times have `DateTimeKind.Utc` | Wrong `EndAtUtc` in the outcome log and the response |
 | I-E | `ExecuteAsync` returns every expected outcome as a value and throws only for unexpected failures. `LockWait` is the measured wait | Wrong `Outcome` or `LockWaitMs` in the log |
 | I-F | The inserted row's ID is `request.NewAppointmentId` | `Confirmed` returns an ID that isn't stored |
-| I-G | Whatever `ExecuteAsync` throws carries `FailedTransactionLockWait` (code-layout §3.2): the measured wait once statement 6 was sent, the wait so far if statement 6 itself failed, and zero if it failed before that. **T4 at `339b682` doesn't do this yet** | `LockWaitMs` is `null` for every failed transaction |
+| I-G | Whatever `ExecuteAsync` throws carries `FailedTransactionLockWait` (code-layout §3.2): the measured wait once statement 6 was sent, the wait so far if statement 6 itself failed, and zero if it failed before that. **T4 at `9b783ba` doesn't do this yet** | `LockWaitMs` is `null` for every failed transaction |
 | I-H | A reader whose token is cancelled throws `OperationCanceledException` | A client disconnect is recorded as `Error` |
 
 I-G needs a Persistence change, because only Persistence measures the wait. It covers every path
@@ -115,7 +115,11 @@ transaction and statement 5 (zero); `LockRowMissingException`; a rethrown `Postg
 
 ### Checklist
 
-- [ ] Merge T4, then delete `T4PortsPlaceholder.cs` and keep T4's declarations. Delete it even if
+- [ ] Merge T4. A dry run against `9b783ba` (2026-11-30) conflicted in two places, and both keep
+      both sides: the two "Revised 2026-11-30" bullets in the code-layout header, and the T6
+      composition bullet, which takes T5's text with T4's `AddPersistence(options)` and its binding
+      sentence.
+- [ ] Delete `T4PortsPlaceholder.cs` and keep T4's declarations. Delete it even if
       the build passes: types declared in another namespace don't collide with it.
 - [ ] Fix any compile errors in `BookingService`, `AppointmentQueries`,
       `Application.Tests/Fakes/` and `Api.Tests/CompositionTests.cs`. If a signature differs from

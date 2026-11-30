@@ -89,8 +89,8 @@ An architecture test in `Domain.Tests` (T1) enforces the first two rows by readi
 **DI types.** Application has none, so the Api registers its services (§3.4). Persistence's
 `AddPersistence` uses `IServiceCollection`, and its booking transaction uses `ILogger`. Both come
 from the `Microsoft.Extensions.*.Abstractions` packages that Npgsql 10.0.4 depends on, so
-Persistence declares no package beyond its row and doesn't reference ASP.NET Core (checked on T4
-commit `339b682`, 2026-11-30). If an Npgsql upgrade dropped them, Persistence would stop compiling.
+Persistence declares no package beyond its row and doesn't reference ASP.NET Core (checked on a
+build of T4 commit `339b682`, 2026-11-30; `9b783ba` changed no project file or registration). If an Npgsql upgrade dropped them, Persistence would stop compiling.
 No architecture test covers the Persistence row.
 
 **Why Persistence owns the whole booking transaction.** ADR 0005 requires the lock, the under-lock
