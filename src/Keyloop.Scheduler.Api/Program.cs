@@ -1,6 +1,9 @@
+using Keyloop.Scheduler.Api.Logging;
 using Keyloop.Scheduler.Application;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton<IBookingOutcomeSink, LoggingBookingOutcomeSink>();
 
 // Application references no DI package, so its services are registered here (code-layout §3.4).
 // They are factories because ASP.NET Core doesn't check factories at build time: the ports they
