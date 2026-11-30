@@ -47,8 +47,7 @@ public sealed class OutcomeEventTests(PostgresFixture fixture) : ApiTest(fixture
         Assert.Null(outcome.State["IdempotencyKey"]);
         Assert.Equal(SeedIds.D1, outcome.State["DealershipId"]);
         Assert.Equal(SeedIds.OilChange, outcome.State["ServiceTypeId"]);
-        Assert.Equal(new DateTime(2027, 1, 11, 9, 0, 0, DateTimeKind.Utc), outcome.State["StartAtUtc"]);
-        Assert.Equal(DateTimeKind.Utc, ((DateTime)outcome.State["StartAtUtc"]!).Kind);
+        Assert.Equal("2027-01-11T09:00:00Z", outcome.State["StartAtUtc"]);
         Assert.Null(outcome.State["EndAtUtc"]);
         Assert.Equal(string.Empty, outcome.State["Reasons"]);
         Assert.Equal(0L, outcome.State["LockWaitMs"]);

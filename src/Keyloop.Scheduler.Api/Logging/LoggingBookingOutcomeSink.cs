@@ -16,6 +16,9 @@ internal sealed class LoggingBookingOutcomeSink(ILogger<LoggingBookingOutcomeSin
 
         var outcome = facts.Outcome.ToString();
         var reasons = string.Join(",", facts.Reasons);
+        // As text with its zone. Given a DateTime, the console prints "12/07/2026 09:00:00".
+        var startAtUtc = Text(facts.StartAtUtc);
+        var endAtUtc = Text(facts.EndAtUtc);
         // Null stays null: an unknown wait is never reported as zero.
         var lockWaitMs = (long?)facts.LockWait?.TotalMilliseconds;
 
@@ -26,11 +29,13 @@ internal sealed class LoggingBookingOutcomeSink(ILogger<LoggingBookingOutcomeSin
             facts.IdempotencyKey,
             facts.DealershipId,
             facts.ServiceTypeId,
-            facts.StartAtUtc,
-            facts.EndAtUtc,
+            startAtUtc,
+            endAtUtc,
             reasons,
             facts.ServiceBayId,
             facts.TechnicianId,
             lockWaitMs);
     }
+
+    private static string? Text(DateTime? utc) => utc is { } value ? UtcText.Format(value) : null;
 }

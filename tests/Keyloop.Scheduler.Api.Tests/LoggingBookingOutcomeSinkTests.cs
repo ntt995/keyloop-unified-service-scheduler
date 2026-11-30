@@ -70,8 +70,10 @@ public sealed class LoggingBookingOutcomeSinkTests : IDisposable
         Assert.Equal("8e03978e-40d5-43e8-bc93-6894a57f9324", entry.State["IdempotencyKey"]);
         Assert.Equal(SeedIds.D1, entry.State["DealershipId"]);
         Assert.Equal(SeedIds.OilChange, entry.State["ServiceTypeId"]);
-        Assert.Equal(start, entry.State["StartAtUtc"]);
-        Assert.Equal(start.AddHours(1), entry.State["EndAtUtc"]);
+        // Text with its zone: the JSON console would print a DateTime as "01/11/2027 09:00:00".
+        Assert.Equal("2027-01-11T09:00:00Z", entry.State["StartAtUtc"]);
+        Assert.Equal("2027-01-11T10:00:00Z", entry.State["EndAtUtc"]);
+        Assert.Contains("StartAtUtc: 2027-01-11T09:00:00Z", entry.Message, StringComparison.Ordinal);
         Assert.Equal("SERVICE_TYPE_NOT_FOUND,START_IN_PAST", entry.State["Reasons"]);
         Assert.Equal(SeedIds.D1_B1, entry.State["ServiceBayId"]);
         Assert.Equal(SeedIds.D1_T1, entry.State["TechnicianId"]);

@@ -292,7 +292,9 @@ The one exception: if the sink itself fails, the event may be lost and standard 
 Named properties:
 - `Outcome`: one of `Confirmed`, `Replayed`, `ValidationFailed`, `KeyReused`, `Rejected`,
   `Unavailable`, `Busy`, `Cancelled`, `Error`;
-- `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`;
+- `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc` (the two times are
+  text in the contract §1 format, `2026-06-01T08:00:00Z`: a log formatter would otherwise write
+  them without a zone);
 - `Reasons`: codes joined with commas, empty if none;
 - `ServiceBayId`, `TechnicianId`: when confirmed or replayed;
 - `LockWaitMs`: 0 if the lock was never requested; `null`, never 0, if the wait is unknown.

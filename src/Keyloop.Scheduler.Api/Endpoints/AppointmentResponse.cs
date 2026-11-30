@@ -1,4 +1,3 @@
-using System.Globalization;
 using Keyloop.Scheduler.Application;
 
 namespace Keyloop.Scheduler.Api.Endpoints;
@@ -30,13 +29,10 @@ internal sealed record AppointmentResponse(
             Text(appointment.ServiceType.Id), appointment.ServiceType.Code, appointment.ServiceType.Name),
         Resource(appointment.ServiceBay),
         Resource(appointment.Technician),
-        Text(appointment.StartAtUtc),
-        Text(appointment.EndAtUtc));
+        UtcText.Format(appointment.StartAtUtc),
+        UtcText.Format(appointment.EndAtUtc));
 
     private static ResourceResponse Resource(ResourceRef resource) => new(Text(resource.Id), resource.Code);
 
     private static string Text(Guid id) => id.ToString("D");
-
-    private static string Text(DateTime utc) =>
-        utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 }
