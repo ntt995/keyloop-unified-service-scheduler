@@ -90,16 +90,20 @@ row names the Persistence integration tests that do. "Service" means
 | I-B | `LoadAsync` returns a `null` `ServiceType` or `Dealership` for an unknown ID, and doesn't throw | `500` instead of `BOOKING_REJECTED` | T4-03; Service: unknown service type and dealership |
 | I-C | `GetOpeningHoursAsync` returns `null` for a closed day. Otherwise the row's `IsoDayOfWeek` is the day requested | `OpeningHoursRule.IsWithin` throws `ArgumentException` | T4-04; Service: closed day |
 | I-D | `AppointmentView` times have `DateTimeKind.Utc` | Wrong `EndAtUtc` in the outcome log and the response | T4-01 (fetch); Service: booked, retried, key reused (new, replayed and fetched views) |
-| I-E | `ExecuteAsync` returns every expected outcome as a value and throws only for unexpected failures. `LockWait` is the measured wait | Wrong `Outcome` or `LockWaitMs` in the log | T4-06 to T4-08, T4-12, `Execute__SlowRollbackAfterALockTimeout__LockWaitLeavesTheRollbackOut`; Service: waited for the lock |
+| I-E | `ExecuteAsync` returns every expected outcome as a value and throws only for unexpected failures. `LockWait` is the measured wait | Wrong `Outcome` or `LockWaitMs` in the log | T4-06 to T4-08, T4-12, T4-14 to T4-17 (values after a conflict), `Execute__SlowRollbackAfterALockTimeout__LockWaitLeavesTheRollbackOut`; Service: waited for the lock, and a stored key found after a lock wait |
 | I-F | The inserted row's ID is `request.NewAppointmentId` | `Confirmed` returns an ID that isn't stored | T4-06; Service: booked, retried, key reused |
 | I-G | Whatever `ExecuteAsync` throws carries `FailedTransactionLockWait` (code-layout §3.2): the measured wait once statement 6 was sent, the wait so far if statement 6 itself failed, and zero if it failed before that | `LockWaitMs` is `null` for every failed transaction | LockWaitOnFailure; T4-18, T4-24 and `Execute__RollbackAndNewConnectionBothFail__...`; Service: session ended during the lock wait |
-| I-H | A reader whose token is cancelled throws `OperationCanceledException` | A client disconnect is recorded as `Error` | Service: the five blocked reads, and a disconnect recorded as `Cancelled` |
+| I-H | A reader whose token is cancelled while its statement is blocked throws `OperationCanceledException` | A client disconnect is recorded as `Error` | Service: every read statement, blocked and cancelled, and a disconnect recorded as `Cancelled` |
 
 T4 didn't attach the lock wait (I-G), so the integration added it. One outer `try`/`catch` in
-`BookingTransaction.ExecuteAsync` attaches it to whatever the method throws, and every inner
-`catch` stops the stopwatch before the rollback. The transaction is still one method (ADR 0007
-rule 5). No test triggers `UnexpectedInsertConflictException` against the database; it leaves
-through the same outer `catch`.
+`BookingTransaction.ExecuteAsync` attaches it to whatever the method throws. A `finally` right
+after statement 6 stops the stopwatch before any `catch` or rollback runs. The transaction is
+still one method (ADR 0007 rule 5). No test triggers `UnexpectedInsertConflictException` against
+the database; it leaves through the same outer `catch`.
+
+I-H doesn't cover opening a connection. In a review probe (2026-11-30), cancelling while Npgsql
+connected to a server that never answered threw `NpgsqlException` after the connect timeout. That
+is recorded as `Error`, which fits AC 8: it's a real failure.
 
 ### Checklist
 
@@ -151,7 +155,10 @@ test fail.
 | The lock wait isn't measured | I-E |
 | The row is stored under another ID | I-F |
 | Nothing is attached to a thrown exception | I-G |
-| The stopwatch keeps running after the lock is granted | I-G |
+| The stopwatch isn't stopped after statement 6 | I-G |
+| The lookup never finds a stored key | I-A |
+| No lock wait on the under-lock key check | I-E |
+| A later reference query, or the qualified-technician query, ignores the token | I-H |
 | Appointment reads, or reference reads, ignore the token | I-H |
 
 ### Mutation checks (2026-11-30)
@@ -293,6 +300,6 @@ Expected: all T5 tests pass. T5-10's output shows one recorded `BookingOutcomeFa
 
 ## Definition of done
 
-- [ ] AC 1–7 hold; T5-01 to T5-13 pass; mutation check recorded.
+- [ ] AC 1–11 hold; T5-01 to T5-27 pass; mutation check recorded.
 - [ ] `project-code-review` in a fresh subagent (diff + architecture §3.1, §7 + contract §2.3, §4 + code-layout §3.2, §5) → no blocking findings.
 - [ ] AGENTS.md §8 report.

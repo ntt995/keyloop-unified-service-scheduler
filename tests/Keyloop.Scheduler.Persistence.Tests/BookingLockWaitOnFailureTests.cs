@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Dapper;
@@ -126,6 +127,32 @@ public sealed class BookingLockWaitOnFailureTests(PostgresFixture fixture) : IAs
         var failure = await Assert.ThrowsAsync<LockProtocolViolationException>(() => booking);
 
         Assert.InRange(FailedTransactionLockWait.Find(failure) ?? TimeSpan.Zero, Hold, laterWait);
+    }
+
+    [Fact]
+    // As for Busy: the wait ends with statement 6, so a slow rollback after it isn't counted. Its
+    // own database, because the seed has a lock row for every dealership.
+    public async Task Execute__MissingLockRowAndSlowRollback__ThrowsWithoutTheRollbackInTheWait()
+    {
+        var rollbackDelay = TimeSpan.FromSeconds(2);
+        await using var isolated = await fixture.CreateIsolatedDatabaseAsync();
+        await using (var arrange = await HeldTransaction.BeginAsync(isolated.OwnerConnectionString))
+        {
+            await arrange.ExecuteAsync($"DELETE FROM dealership_booking_lock WHERE dealership_id = '{SeedIds.D1}'");
+            await arrange.CommitAsync();
+        }
+
+        await using var network = new FaultyNetwork(isolated.AppConnectionString);
+        await using var harness = new BookingHarness(network.ConnectionString);
+        var request = await harness.RequestAsync();
+        network.DelayAt("ROLLBACK", rollbackDelay);
+
+        var clock = Stopwatch.StartNew();
+        var failure = await Assert.ThrowsAsync<LockRowMissingException>(() => harness.ExecuteAsync(request));
+
+        Assert.True(clock.Elapsed >= rollbackDelay, $"The rollback wasn't slow: {clock.Elapsed}.");
+        Assert.InRange(
+            FailedTransactionLockWait.Find(failure) ?? TimeSpan.Zero, TimeSpan.FromTicks(1), rollbackDelay / 2);
     }
 
     // A port that was free a moment ago, with nothing listening on it now.

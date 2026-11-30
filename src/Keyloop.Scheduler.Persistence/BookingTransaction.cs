@@ -18,8 +18,8 @@ internal sealed class BookingTransaction(
 {
     public async Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request)
     {
-        // Runs while statement 6 waits. If that fails, it reads as the wait so far, and before
-        // statement 6 it reads as zero. Every catch stops it before the rollback.
+        // Runs only while statement 6 does. If that fails, it reads as the wait so far, and before
+        // statement 6 it reads as zero.
         var waiting = new Stopwatch();
         try
         {
@@ -35,24 +35,30 @@ internal sealed class BookingTransaction(
                 await connection.ExecuteAsync(Sql.SetLockTimeout(options.LockTimeoutMs), transaction: transaction);
 
                 // Statement 6, on its own (ADR 0005 rule 2).
-                waiting.Start();
                 try
                 {
-                    // QuerySingleAsync, not ExecuteAsync, which succeeds with no row and would let the
-                    // booking go on unlocked (data-model §10.1).
-                    await connection.QuerySingleAsync<int>(
-                        Sql.LockDealership, new { command.DealershipId }, transaction);
+                    waiting.Start();
+                    try
+                    {
+                        // QuerySingleAsync, not ExecuteAsync, which succeeds with no row and would
+                        // let the booking go on unlocked (data-model §10.1).
+                        await connection.QuerySingleAsync<int>(
+                            Sql.LockDealership, new { command.DealershipId }, transaction);
+                    }
+                    finally
+                    {
+                        // Before any catch below, so that no rollback is counted as lock wait.
+                        waiting.Stop();
+                    }
                 }
                 catch (InvalidOperationException missing)
                 {
-                    waiting.Stop();
                     // The server hasn't aborted the transaction, so this rollback is required.
                     await TryRollbackAsync(transaction, command.DealershipId, missing);
                     BookingTransactionLog.LockRowMissing(logger, command.DealershipId, missing);
                     throw new LockRowMissingException(missing);
                 }
 
-                waiting.Stop();
                 var lockWait = waiting.Elapsed;
 
                 // Statement 7. Every statement from here sees what the previous lock holder committed.
@@ -116,9 +122,6 @@ internal sealed class BookingTransaction(
             }
             catch (PostgresException error)
             {
-                // If statement 6 timed out, the lock wait ends here, not after the rollback.
-                waiting.Stop();
-
                 // Rolled back before anything else is done with the error (ADR 0007 rule 2b).
                 var rolledBack = await TryRollbackAsync(transaction, command.DealershipId, error);
                 var outcome =
@@ -132,7 +135,6 @@ internal sealed class BookingTransaction(
             }
             catch (Exception error) when (error is not LockRowMissingException)
             {
-                waiting.Stop();
                 await TryRollbackAsync(transaction, command.DealershipId, error);
                 throw;
             }

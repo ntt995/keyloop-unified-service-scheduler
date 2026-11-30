@@ -95,9 +95,9 @@ An architecture test in `Domain.Tests` (T1) enforces the first two rows by readi
 `AddPersistence` uses `IServiceCollection`, and its booking transaction uses `ILogger`. Npgsql
 10.0.4 depends on `Microsoft.Extensions.Logging.Abstractions`, which depends on
 `Microsoft.Extensions.DependencyInjection.Abstractions`, so
-Persistence declares no package beyond its row and doesn't reference ASP.NET Core (checked on a
-builds of T4 commit `339b682` and of T4 as merged, `0107d37`, 2026-11-30). If an Npgsql upgrade dropped them, Persistence would stop compiling.
-No architecture test covers the Persistence row.
+Persistence declares no package beyond its row and doesn't reference ASP.NET Core (checked on
+builds of T4 commit `339b682` and of T4 as merged, `0107d37`, 2026-11-30). If an Npgsql upgrade
+dropped them, Persistence would stop compiling. No architecture test covers the Persistence row.
 
 **Why Persistence owns the whole booking transaction.** ADR 0005 requires the lock, the under-lock
 key check, the overlap query, the pick and the insert to run in one transaction, in a fixed order.

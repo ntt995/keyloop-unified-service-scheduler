@@ -65,6 +65,9 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
         Assert.Equal(
             [BookingOutcomeKind.Confirmed, BookingOutcomeKind.Replayed, BookingOutcomeKind.KeyReused],
             _sink.Records.Select(record => record.Outcome));
+        // The retry and the reuse were answered by the lookup, which never asks for the lock. The
+        // transaction's own key check would give the same outcomes, with a wait.
+        Assert.All(_sink.Records.Skip(1), record => Assert.Equal(TimeSpan.Zero, record.LockWait));
 
         // The ID given out is the stored row's.
         var stored = await _provider.GetRequiredService<IAppointmentReader>()
@@ -123,6 +126,35 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
         Assert.InRange(record.LockWait ?? TimeSpan.Zero, Hold, Ceiling);
     }
 
+    [Theory]
+    // I-E: the key check under the lock reports the wait too. It runs on the transaction itself,
+    // because the service's own lookup would answer a stored key before any lock.
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Execute__StoredKeyFoundAfterALockWait__AnswersWithTheMeasuredWait(int hoursLater)
+    {
+        await using var harness = new BookingHarness(App);
+        var original = await harness.RequestAsync();
+        await harness.ExecuteAsync(original);
+        var retry = await harness.RequestAsync(
+            startAt: Nine.AddHours(hoursLater), key: original.Command.IdempotencyKey);
+        await using var holder = await HeldTransaction.BeginAsync(Owner);
+        await holder.LockDealershipAsync(SeedIds.D1);
+        var booking = harness.ExecuteAsync(retry);
+        await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
+        await Task.Delay(Hold, Cancellation);
+        await holder.CommitAsync();
+
+        var result = await booking;
+
+        Assert.IsType(
+            hoursLater == 0
+                ? typeof(BookingTransactionResult.Replayed)
+                : typeof(BookingTransactionResult.KeyReused),
+            result);
+        Assert.InRange(result.LockWait, Hold, Ceiling);
+    }
+
     [Fact]
     // I-G: the wait travels from the failed transaction into the outcome record.
     public async Task Create__SessionEndedDuringTheLockWait__RecordsErrorWithThatWait()
@@ -167,12 +199,16 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
     }
 
     [Theory]
-    // I-H: every read the Api can cancel. Each takes a table that only its own statements need.
+    // I-H: every statement of every read the Api can cancel. Locking the table makes the read stop
+    // at the first of its statements that needs it.
     [InlineData("GetById", "appointment")]
     [InlineData("FindByKey", "appointment")]
     [InlineData("Load", "customer")]
+    [InlineData("Load", "service_type")]
+    [InlineData("Load", "dealership")]
     [InlineData("GetOpeningHours", "dealership_opening_hours")]
     [InlineData("LoadResources", "service_bay")]
+    [InlineData("LoadResources", "technician_qualification")]
     public async Task Reader__TokenCancelledWhileBlocked__ThrowsOperationCanceled(string read, string table)
     {
         var appointments = _provider.GetRequiredService<IAppointmentReader>();
