@@ -11,22 +11,7 @@
         "type": "text/javascript",
         "exec": [
           "// Every request declares what it expects in its own pre-request script. Clear the last one.",
-          "pm.variables.set('expect', '');",
-          "",
-          "// Pick this run's dates if the Setup request hasn't (for example, one folder run on its own).",
-          "if (!pm.collectionVariables.get('week01')) {",
-          "    // A random Monday at least a year ahead. The range is wide so that reruns against the same",
-          "    // database don't land on each other's bookings.",
-          "    const monday = new Date();",
-          "    monday.setUTCHours(0, 0, 0, 0);",
-          "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-          "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
-          "    for (let week = 1; week <= 11; week++) {",
-          "        const date = new Date(monday);",
-          "        date.setUTCDate(date.getUTCDate() + 7 * (week - 1));",
-          "        pm.collectionVariables.set('week' + String(week).padStart(2, '0'), date.toISOString().slice(0, 10));",
-          "    }",
-          "}"
+          "pm.variables.set('expect', '');"
         ]
       }
     },
@@ -134,7 +119,7 @@
   "item": [
     {
       "name": "00 Setup",
-      "description": "Picks this run's dates and checks that the API answers. Run the whole collection in order.",
+      "description": "Checks that the API and its database answer. Run requests in order.",
       "item": [
         {
           "name": "API is up (unknown appointment is 404)",
@@ -144,29 +129,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.variables.set('expect', JSON.stringify({\"status\": 404, \"code\": \"APPOINTMENT_NOT_FOUND\", \"errors\": []}));",
-                  "// New dates for every run of the collection.",
-                  "for (let week = 1; week <= 11; week++) {",
-                  "    pm.collectionVariables.unset('week' + String(week).padStart(2, '0'));",
-                  "}",
-                  "",
-                  "// Every request declares what it expects in its own pre-request script. Clear the last one.",
-                  "",
-                  "",
-                  "// Pick this run's dates if the Setup request hasn't (for example, one folder run on its own).",
-                  "if (!pm.collectionVariables.get('week01')) {",
-                  "    // A random Monday at least a year ahead. The range is wide so that reruns against the same",
-                  "    // database don't land on each other's bookings.",
-                  "    const monday = new Date();",
-                  "    monday.setUTCHours(0, 0, 0, 0);",
-                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
-                  "    for (let week = 1; week <= 11; week++) {",
-                  "        const date = new Date(monday);",
-                  "        date.setUTCDate(date.getUTCDate() + 7 * (week - 1));",
-                  "        pm.collectionVariables.set('week' + String(week).padStart(2, '0'), date.toISOString().slice(0, 10));",
-                  "    }",
-                  "}"
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 404, \"code\": \"APPOINTMENT_NOT_FOUND\", \"errors\": []}));"
                 ]
               }
             }
@@ -200,7 +163,18 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
+                  "// that reruns against the same database don't land on each other's bookings.",
+                  "[\"week01\"].forEach(name => {",
+                  "    const monday = new Date();",
+                  "    monday.setUTCHours(0, 0, 0, 0);",
+                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
+                  "});",
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));",
+                  "pm.collectionVariables.unset('createdId');",
+                  "pm.collectionVariables.unset('createdBody');"
                 ]
               }
             },
@@ -297,6 +271,15 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
+                  "// that reruns against the same database don't land on each other's bookings.",
+                  "[\"week02\", \"week03\"].forEach(name => {",
+                  "    const monday = new Date();",
+                  "    monday.setUTCHours(0, 0, 0, 0);",
+                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
+                  "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
                 ]
               }
@@ -463,6 +446,15 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
+                  "// that reruns against the same database don't land on each other's bookings.",
+                  "[\"week04\", \"week05\", \"week06\", \"week07\"].forEach(name => {",
+                  "    const monday = new Date();",
+                  "    monday.setUTCHours(0, 0, 0, 0);",
+                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
+                  "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
                 ]
               }
@@ -909,8 +901,19 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
+                  "// that reruns against the same database don't land on each other's bookings.",
+                  "[\"week08\", \"week09\"].forEach(name => {",
+                  "    const monday = new Date();",
+                  "    monday.setUTCHours(0, 0, 0, 0);",
+                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
+                  "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));",
-                  "pm.collectionVariables.set('replayKey', pm.variables.replaceIn('{{$guid}}'));"
+                  "pm.collectionVariables.set('replayKey', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.collectionVariables.unset('createdId');",
+                  "pm.collectionVariables.unset('createdBody');"
                 ]
               }
             },
@@ -1304,6 +1307,15 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
+                  "// that reruns against the same database don't land on each other's bookings.",
+                  "[\"week10\"].forEach(name => {",
+                  "    const monday = new Date();",
+                  "    monday.setUTCHours(0, 0, 0, 0);",
+                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
+                  "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 422, \"code\": \"BOOKING_REJECTED\", \"errors\": [[\"DEALERSHIP_NOT_FOUND\", \"dealershipId\"]]}));"
                 ]
               }
@@ -1470,6 +1482,15 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
+                  "// that reruns against the same database don't land on each other's bookings.",
+                  "[\"week10\"].forEach(name => {",
+                  "    const monday = new Date();",
+                  "    monday.setUTCHours(0, 0, 0, 0);",
+                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
+                  "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 400, \"code\": \"VALIDATION_FAILED\", \"errors\": [[\"REQUIRED\", \"Idempotency-Key\"]]}));"
                 ]
               }
@@ -1579,7 +1600,7 @@
           }
         },
         {
-          "name": "Body that is not JSON",
+          "name": "Content-Type other than JSON",
           "event": [
             {
               "listen": "prerequest",
@@ -1688,6 +1709,15 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
+                  "// that reruns against the same database don't land on each other's bookings.",
+                  "[\"week11\"].forEach(name => {",
+                  "    const monday = new Date();",
+                  "    monday.setUTCHours(0, 0, 0, 0);",
+                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
+                  "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 200}));",
                   "const TOTAL = 50;",
                   "const results = [];",
@@ -1713,19 +1743,21 @@
                   "            })",
                   "        }",
                   "    }, (error, response) => {",
-                  "        let result = { status: 0, error: String(error) };",
+                  "        // status stays 0 when no response arrived. A body that isn't JSON stays null.",
+                  "        const result = { vehicle: n, status: 0, type: '', location: null, body: null };",
                   "        if (!error) {",
-                  "            const json = response.json();",
-                  "            result = {",
-                  "                status: response.code,",
-                  "                code: json.code,",
-                  "                id: json.id,",
-                  "                reasons: (json.errors || []).map(e => e.code)",
-                  "            };",
+                  "            result.status = response.code;",
+                  "            result.type = response.headers.get('Content-Type') || '';",
+                  "            result.location = response.headers.get('Location') || null;",
+                  "            try {",
+                  "                result.body = response.json();",
+                  "            } catch (parseError) {",
+                  "                console.log('AC-7: a ' + response.code + ' reply was not JSON');",
+                  "            }",
                   "        }",
                   "        results.push(result);",
-                  "        if (result.status === 201) {",
-                  "            pm.collectionVariables.set('burstWinner', result.id);",
+                  "        if (result.status === 201 && result.body) {",
+                  "            pm.collectionVariables.set('burstWinner', result.body.id);",
                   "        }",
                   "        pm.collectionVariables.set('burstResults', JSON.stringify(results));",
                   "    });",
@@ -1739,20 +1771,52 @@
                 "type": "text/javascript",
                 "exec": [
                   "const results = JSON.parse(pm.collectionVariables.get('burstResults'));",
-                  "const count = status => results.filter(r => r.status === status).length;",
-                  "console.log('AC-7 burst: ' + results.length + ' responses, ' + count(201) + ' x 201, ' + count(409) + ' x 409');",
+                  "const withStatus = status => results.filter(r => r.status === status);",
+                  "const confirmed = withStatus(201);",
+                  "const rejections = withStatus(409);",
+                  "console.log('AC-7 burst: ' + results.length + ' responses, ' + confirmed.length + ' x 201, ' + rejections.length + ' x 409');",
+                  "const id = key => pm.collectionVariables.get(key);",
                   "",
-                  "pm.test('all 50 requests got a response', () => pm.expect(results).to.have.lengthOf(50));",
-                  "pm.test('exactly one is confirmed', () => pm.expect(count(201)).to.eql(1));",
-                  "pm.test('the other 49 are rejected with 409', () => pm.expect(count(409)).to.eql(49));",
-                  "pm.test('every rejection names a bay or technician reason', () => {",
-                  "    results.filter(r => r.status === 409).forEach(r => {",
-                  "        pm.expect(r.code).to.eql('SLOT_UNAVAILABLE');",
-                  "        pm.expect(r.reasons.some(c => c === 'NO_BAY_AVAILABLE' || c === 'NO_QUALIFIED_TECHNICIAN_AVAILABLE')).to.eql(true);",
+                  "pm.test('all 50 requests got a response', () => pm.expect(results.filter(r => r.status > 0)).to.have.lengthOf(50));",
+                  "pm.test('exactly one is confirmed', () => pm.expect(confirmed).to.have.lengthOf(1));",
+                  "pm.test('the other 49 are rejected with 409', () => pm.expect(rejections).to.have.lengthOf(49));",
+                  "pm.test('the confirmation is complete and on the only bay and technician at D2', () => {",
+                  "    pm.expect(confirmed).to.have.lengthOf(1);",
+                  "    const reply = confirmed[0];",
+                  "    const week = id('week11');",
+                  "    pm.expect(reply.type).to.include('application/json');",
+                  "    pm.expect(reply.location).to.eql('/appointments/' + reply.body.id);",
+                  "    pm.expect(reply.body.status).to.eql('Confirmed');",
+                  "    pm.expect(reply.body.customerId).to.eql(id('customer' + reply.vehicle));",
+                  "    pm.expect(reply.body.vehicleId).to.eql(id('vehicle' + reply.vehicle));",
+                  "    pm.expect(reply.body.dealershipId).to.eql(id('dealershipD2'));",
+                  "    pm.expect(reply.body.serviceType.id).to.eql(id('brakeService'));",
+                  "    pm.expect(reply.body.serviceBay.code).to.eql('B1');",
+                  "    pm.expect(reply.body.technician.code).to.eql('T1');",
+                  "    pm.expect(reply.body.startAt).to.eql(week + 'T14:00:00Z');",
+                  "    pm.expect(reply.body.endAt).to.eql(week + 'T16:00:00Z');",
+                  "});",
+                  "pm.test('every rejection is a complete SLOT_UNAVAILABLE problem with the exact errors', () => {",
+                  "    pm.expect(rejections).to.have.lengthOf(49);",
+                  "    pm.expect(confirmed).to.have.lengthOf(1);",
+                  "    rejections.forEach(reply => {",
+                  "        pm.expect(reply.type).to.include('application/problem+json');",
+                  "        pm.expect(reply.body.status).to.eql(409);",
+                  "        pm.expect(reply.body.code).to.eql('SLOT_UNAVAILABLE');",
+                  "        pm.expect(reply.body.type).to.eql('/problems/slot-unavailable');",
+                  "        pm.expect(reply.body.title).to.eql('The requested time is not available');",
+                  "        pm.expect(reply.body.traceId).to.match(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/);",
+                  "        // D2 has one bay and one technician, so both are taken. The winner's vehicle is taken too.",
+                  "        const expected = [['NO_BAY_AVAILABLE', null], ['NO_QUALIFIED_TECHNICIAN_AVAILABLE', null]];",
+                  "        if (reply.vehicle === confirmed[0].vehicle) {",
+                  "            expected.push(['VEHICLE_ALREADY_BOOKED', 'vehicleId']);",
+                  "        }",
+                  "        pm.expect(reply.body.errors.map(e => [e.code, e.field === undefined ? null : e.field])).to.eql(expected);",
                   "    });",
                   "});",
-                  "pm.test('the confirmed appointment is stored', () => {",
-                  "    pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('burstWinner'));",
+                  "pm.test('the confirmed appointment is stored as returned', () => {",
+                  "    pm.expect(confirmed).to.have.lengthOf(1);",
+                  "    pm.expect(pm.response.json()).to.eql(confirmed[0].body);",
                   "});"
                 ]
               }

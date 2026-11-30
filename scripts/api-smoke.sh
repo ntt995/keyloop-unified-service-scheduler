@@ -16,6 +16,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 NEWMAN="newman@6.2.3"
 BASE_URL="${BASE_URL:-http://localhost:8080}"
 API_WAIT_SECONDS="${API_WAIT_SECONDS:-60}"
+BASE_URL="${BASE_URL%/}"
+
+if [[ ! "$API_WAIT_SECONDS" =~ ^[0-9]+$ ]]; then
+  echo "FAIL: API_WAIT_SECONDS must be a whole number of seconds, not '$API_WAIT_SECONDS'" >&2
+  exit 1
+fi
 
 for tool in curl npx; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -24,13 +30,14 @@ for tool in curl npx; do
   fi
 done
 
-# An unknown appointment answers 404 only when the API and its database both work.
+# The API gives this problem code for an unknown appointment only after asking its database.
 probe="$BASE_URL/appointments/00000000-0000-0000-0000-000000000000"
 echo "waiting for the API at $BASE_URL (up to ${API_WAIT_SECONDS}s)"
 deadline=$((SECONDS + API_WAIT_SECONDS))
-until [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$probe" || true)" == "404" ]]; do
+until [[ "$(curl -s --max-time 5 "$probe" || true)" == *APPOINTMENT_NOT_FOUND* ]]; do
   if ((SECONDS >= deadline)); then
     echo "FAIL: no working API at $BASE_URL. Start it with: docker compose up -d --build" >&2
+    echo "      If the api container is running but not answering: docker compose restart api" >&2
     exit 1
   fi
   sleep 1

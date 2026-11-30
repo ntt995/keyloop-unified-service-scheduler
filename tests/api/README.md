@@ -32,13 +32,18 @@ vulnerabilities, so run only this repo's collection with it.
 3. Run the **whole collection, in order**, with the Collection Runner. A single folder also works.
    A single request often doesn't, because it relies on the requests before it.
 
-No Postman account or cloud sync is needed for these files.
+These steps haven't been tried in the Postman app yet; only the Newman run has. Whether the app
+needs you to sign in to import and run the files isn't verified either.
+
+**If the API doesn't answer** although its container is running, run `docker compose restart api`.
+If the API starts while the database is unreachable, it logs `Hosting failed to start` but the
+process stays up and doesn't recover by itself (seen 2026-11-30).
 
 ## What it covers
 
 | Folder | Cases |
 |---|---|
-| 00 Setup | The API and database answer; picks this run's dates |
+| 00 Setup | The API and database answer |
 | 01 Booking | AC-1 confirm, AC-12 fetch |
 | 02 Overlap | AC-2 back-to-back, AC-3 overlap uses the second bay |
 | 03 Unavailable | AC-4 (variant), AC-5, AC-6 (variant), AC-9 |
@@ -61,6 +66,10 @@ the bay and technician itself.
 - **AC-6:** the exact arrangement can't be made through the API. In the variant, B1 is free at
   09:00 but booked from 10:00, and B2 is booked until 09:30, so a two-hour Brake Service has no
   bay. T1, the only brake technician, is booked from 10:00 too, so both reasons are listed.
+- **AC-13:** the same two-vehicle limit applies, so the rejection lists
+  `VEHICLE_ALREADY_BOOKED` as well as `NO_BAY_AVAILABLE`.
+- **"Nothing persisted"** (AC-4) isn't checked, because the API has no list endpoint. For AC-7,
+  "no overlap persisted" is only inferred from the 50 responses.
 - **AC-7:** it runs at dealership D2, which has one bay and one technician. With two vehicles,
   some rejections also list `VEHICLE_ALREADY_BOOKED`. Newman doesn't guarantee that all 50 arrive
   at the same instant, and latency isn't measured. It's a smoke check; the proof is ticket
@@ -75,7 +84,7 @@ Not covered: `503 BUSY`, `500`, durability across a restart, and latency (T8 and
 
 ## Data
 
-Each run books a new random block of weeks far in the future, so you can run it again without
+Each folder books new random dates far in the future, so you can run it again without
 resetting the database. The bookings stay there (the API has no cancellation). To start clean:
 
 ```bash
