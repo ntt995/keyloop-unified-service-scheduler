@@ -1,0 +1,1779 @@
+{
+  "info": {
+    "name": "Keyloop Scheduler - API smoke tests",
+    "description": "Black-box smoke tests against a running docker compose stack (ADR 0010). Run the whole collection in order. See tests/api/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Every request declares what it expects in its own pre-request script. Clear the last one.",
+          "pm.variables.set('expect', '');",
+          "",
+          "// Pick this run's dates if the Setup request hasn't (for example, one folder run on its own).",
+          "if (!pm.collectionVariables.get('week01')) {",
+          "    // A random Monday at least a year ahead. The range is wide so that reruns against the same",
+          "    // database don't land on each other's bookings.",
+          "    const monday = new Date();",
+          "    monday.setUTCHours(0, 0, 0, 0);",
+          "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+          "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+          "    for (let week = 1; week <= 11; week++) {",
+          "        const date = new Date(monday);",
+          "        date.setUTCDate(date.getUTCDate() + 7 * (week - 1));",
+          "        pm.collectionVariables.set('week' + String(week).padStart(2, '0'), date.toISOString().slice(0, 10));",
+          "    }",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// The shared checks, from docs/design/api-contract.md sections 3 to 5.",
+          "const raw = pm.variables.get('expect');",
+          "if (!raw) {",
+          "    pm.test('request declares an expectation', () => pm.expect.fail('no \"expect\" in the pre-request script'));",
+          "    return;",
+          "}",
+          "const expected = JSON.parse(raw);",
+          "const PROBLEMS = {",
+          "    VALIDATION_FAILED: ['/problems/validation-failed', 'The request is not valid'],",
+          "    UNSUPPORTED_MEDIA_TYPE: ['/problems/unsupported-media-type', 'The request body must be JSON'],",
+          "    BOOKING_REJECTED: ['/problems/booking-rejected', 'The booking breaks one or more booking rules'],",
+          "    IDEMPOTENCY_KEY_REUSED: ['/problems/idempotency-key-reused', 'The idempotency key was already used for a different request'],",
+          "    SLOT_UNAVAILABLE: ['/problems/slot-unavailable', 'The requested time is not available'],",
+          "    APPOINTMENT_NOT_FOUND: ['/problems/appointment-not-found', 'The appointment does not exist']",
+          "};",
+          "",
+          "pm.test('status is ' + expected.status, () => pm.response.to.have.status(expected.status));",
+          "",
+          "if (expected.code) {",
+          "    pm.test('problem is ' + expected.code, () => {",
+          "        pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+          "        const body = pm.response.json();",
+          "        pm.expect(body.code).to.eql(expected.code);",
+          "        pm.expect(body.status).to.eql(expected.status);",
+          "        pm.expect(body.type).to.eql(PROBLEMS[expected.code][0]);",
+          "        pm.expect(body.title).to.eql(PROBLEMS[expected.code][1]);",
+          "        pm.expect(body.traceId).to.match(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/);",
+          "    });",
+          "    pm.test('errors are exactly ' + JSON.stringify(expected.errors), () => {",
+          "        const actual = pm.response.json().errors.map(e => [e.code, e.field === undefined ? null : e.field]);",
+          "        pm.expect(actual).to.eql(expected.errors);",
+          "    });",
+          "}",
+          "",
+          "if (expected.bay) {",
+          "    pm.test('confirmed on ' + expected.bay + ' with ' + expected.technician + ', matching the request', () => {",
+          "        pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+          "        const body = pm.response.json();",
+          "        const sent = JSON.parse(pm.variables.replaceIn(pm.request.body.raw));",
+          "        pm.expect(body.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);",
+          "        pm.expect(pm.response.headers.get('Location')).to.eql('/appointments/' + body.id);",
+          "        pm.expect(body.status).to.eql('Confirmed');",
+          "        pm.expect(body.customerId).to.eql(sent.customerId);",
+          "        pm.expect(body.vehicleId).to.eql(sent.vehicleId);",
+          "        pm.expect(body.dealershipId).to.eql(sent.dealershipId);",
+          "        pm.expect(body.serviceType.id).to.eql(sent.serviceTypeId);",
+          "        pm.expect(body.serviceBay.code).to.eql(expected.bay);",
+          "        pm.expect(body.technician.code).to.eql(expected.technician);",
+          "        const minutes = sent.serviceTypeId === pm.collectionVariables.get('brakeService') ? 120 : 60;",
+          "        const end = new Date(Date.parse(sent.startAt) + minutes * 60000).toISOString().replace('.000Z', 'Z');",
+          "        pm.expect(body.startAt).to.eql(sent.startAt);",
+          "        pm.expect(body.endAt).to.eql(end);",
+          "    });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "dealershipD1",
+      "value": "00000000-0000-7000-8000-000000000d01"
+    },
+    {
+      "key": "dealershipD2",
+      "value": "00000000-0000-7000-8000-000000000d02"
+    },
+    {
+      "key": "oilChange",
+      "value": "00000000-0000-7000-8000-0000000005e1"
+    },
+    {
+      "key": "brakeService",
+      "value": "00000000-0000-7000-8000-0000000005e2"
+    },
+    {
+      "key": "customer1",
+      "value": "00000000-0000-7000-8000-000000000c01"
+    },
+    {
+      "key": "customer2",
+      "value": "00000000-0000-7000-8000-000000000c02"
+    },
+    {
+      "key": "vehicle1",
+      "value": "00000000-0000-7000-8000-000000000e01"
+    },
+    {
+      "key": "vehicle2",
+      "value": "00000000-0000-7000-8000-000000000e02"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 Setup",
+      "description": "Picks this run's dates and checks that the API answers. Run the whole collection in order.",
+      "item": [
+        {
+          "name": "API is up (unknown appointment is 404)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 404, \"code\": \"APPOINTMENT_NOT_FOUND\", \"errors\": []}));",
+                  "// New dates for every run of the collection.",
+                  "for (let week = 1; week <= 11; week++) {",
+                  "    pm.collectionVariables.unset('week' + String(week).padStart(2, '0'));",
+                  "}",
+                  "",
+                  "// Every request declares what it expects in its own pre-request script. Clear the last one.",
+                  "",
+                  "",
+                  "// Pick this run's dates if the Setup request hasn't (for example, one folder run on its own).",
+                  "if (!pm.collectionVariables.get('week01')) {",
+                  "    // A random Monday at least a year ahead. The range is wide so that reruns against the same",
+                  "    // database don't land on each other's bookings.",
+                  "    const monday = new Date();",
+                  "    monday.setUTCHours(0, 0, 0, 0);",
+                  "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    for (let week = 1; week <= 11; week++) {",
+                  "        const date = new Date(monday);",
+                  "        date.setUTCDate(date.getUTCDate() + 7 * (week - 1));",
+                  "        pm.collectionVariables.set('week' + String(week).padStart(2, '0'), date.toISOString().slice(0, 10));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/appointments/00000000-0000-0000-0000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments",
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 Booking",
+      "description": "AC-1 and AC-12.",
+      "item": [
+        {
+          "name": "AC-1 Oil Change at 09:00 is confirmed on B1 with T1",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('createdId', pm.response.json().id);",
+                  "    pm.collectionVariables.set('createdBody', pm.response.text());",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week01}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-12 Fetch returns the confirmed appointment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 200}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('the fetched body equals the 201 body', () => {",
+                  "    pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('createdBody')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/appointments/{{createdId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments",
+                "{{createdId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Overlap",
+      "description": "AC-2 and AC-3: intervals are half-open.",
+      "item": [
+        {
+          "name": "AC-2 arrange: 09:00 booked",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week02}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-2 A booking starting at 10:00 reuses B1 and T1",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer2}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week02}}T10:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-3 arrange: 09:00 booked",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week03}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-3 An overlapping booking gets B2 and T2",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B2\", \"technician\": \"T2\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer2}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week03}}T09:30:00Z\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Unavailable",
+      "description": "AC-4, AC-5, AC-6 and AC-9. AC-4 and AC-6 are variants: see tests/api/README.md.",
+      "item": [
+        {
+          "name": "AC-4 arrange: first bay taken",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week04}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-4 arrange: second bay taken",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B2\", \"technician\": \"T2\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer2}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week04}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-4 (variant) No bay free, although T3 is free",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 409, \"code\": \"SLOT_UNAVAILABLE\", \"errors\": [[\"NO_BAY_AVAILABLE\", null], [\"VEHICLE_ALREADY_BOOKED\", \"vehicleId\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week04}}T09:30:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-5 arrange: the only brake technician is booked",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{brakeService}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week05}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-5 No qualified technician, although B2 is free",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 409, \"code\": \"SLOT_UNAVAILABLE\", \"errors\": [[\"NO_QUALIFIED_TECHNICIAN_AVAILABLE\", null]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer2}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{brakeService}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week05}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-6 arrange: B1 booked 08:00-09:00",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week06}}T08:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-6 arrange: B2 booked 08:30-09:30",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B2\", \"technician\": \"T2\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer2}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week06}}T08:30:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-6 arrange: B1 booked 10:00-11:00",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer2}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week06}}T10:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-6 (variant) B1 is free at 09:00 but not until 11:00",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 409, \"code\": \"SLOT_UNAVAILABLE\", \"errors\": [[\"NO_BAY_AVAILABLE\", null], [\"NO_QUALIFIED_TECHNICIAN_AVAILABLE\", null]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{brakeService}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week06}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-9 arrange: vehicle 1 booked 09:00",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week07}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-9 The same vehicle cannot be booked at 09:30",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 409, \"code\": \"SLOT_UNAVAILABLE\", \"errors\": [[\"VEHICLE_ALREADY_BOOKED\", \"vehicleId\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week07}}T09:30:00Z\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Idempotency",
+      "description": "AC-8, AC-13 and key reuse (NFR-3).",
+      "item": [
+        {
+          "name": "AC-8 Original request is confirmed",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));",
+                  "pm.collectionVariables.set('replayKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('createdId', pm.response.json().id);",
+                  "    pm.collectionVariables.set('createdBody', pm.response.text());",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{replayKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week08}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-8 A retry with the same key returns the original",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('same body as the original', () => {",
+                  "    pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('createdBody')));",
+                  "});",
+                  "",
+                  "pm.test('same Location as the original', () => {",
+                  "    pm.expect(pm.response.headers.get('Location')).to.eql('/appointments/' + pm.collectionVariables.get('createdId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{replayKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week08}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-8 The retry used no second bay: another vehicle gets B2",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B2\", \"technician\": \"T2\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer2}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week08}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "The same key with a different request is refused",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 422, \"code\": \"IDEMPOTENCY_KEY_REUSED\", \"errors\": [[\"IDEMPOTENCY_KEY_REUSED\", \"Idempotency-Key\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{replayKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week08}}T13:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-13 arrange: first bay taken",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week09}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-13 arrange: second bay taken",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B2\", \"technician\": \"T2\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer2}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week09}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-13 A request is rejected",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 409, \"code\": \"SLOT_UNAVAILABLE\", \"errors\": [[\"NO_BAY_AVAILABLE\", null], [\"VEHICLE_ALREADY_BOOKED\", \"vehicleId\"]]}));",
+                  "pm.collectionVariables.set('rejectedKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{rejectedKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week09}}T09:30:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-13 The retry is evaluated again and rejected again",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 409, \"code\": \"SLOT_UNAVAILABLE\", \"errors\": [[\"NO_BAY_AVAILABLE\", null], [\"VEHICLE_ALREADY_BOOKED\", \"vehicleId\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{rejectedKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week09}}T09:30:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-13 The rejected key was not stored: it can book another time",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{rejectedKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week09}}T13:00:00Z\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Booking rules",
+      "description": "AC-10 and AC-11.",
+      "item": [
+        {
+          "name": "AC-10 Unknown dealership",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 422, \"code\": \"BOOKING_REJECTED\", \"errors\": [[\"DEALERSHIP_NOT_FOUND\", \"dealershipId\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"00000000-0000-7000-8000-000000000dff\",\n  \"startAt\": \"{{week10}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-10 Start in the past",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 422, \"code\": \"BOOKING_REJECTED\", \"errors\": [[\"START_IN_PAST\", \"startAt\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"2020-01-06T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-10 Another customer's vehicle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 422, \"code\": \"BOOKING_REJECTED\", \"errors\": [[\"VEHICLE_NOT_OWNED_BY_CUSTOMER\", \"vehicleId\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle2}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week10}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "AC-11 Brake Service at 17:00 ends after closing",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 422, \"code\": \"BOOKING_REJECTED\", \"errors\": [[\"OUTSIDE_OPENING_HOURS\", \"startAt\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{brakeService}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week10}}T17:00:00Z\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 HTTP contract",
+      "description": "Input validation and errors (api-contract.md sections 2 to 5).",
+      "item": [
+        {
+          "name": "Missing Idempotency-Key",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 400, \"code\": \"VALIDATION_FAILED\", \"errors\": [[\"REQUIRED\", \"Idempotency-Key\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week10}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "startAt without an offset",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 400, \"code\": \"VALIDATION_FAILED\", \"errors\": [[\"INVALID_DATE_TIME\", \"startAt\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week10}}T09:00:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "startAt with seconds",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 400, \"code\": \"VALIDATION_FAILED\", \"errors\": [[\"START_NOT_WHOLE_MINUTE\", \"startAt\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week10}}T09:00:30Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Body that is not JSON",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 415, \"code\": \"UNSUPPORTED_MEDIA_TYPE\", \"errors\": []}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week10}}T09:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Unknown appointment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 404, \"code\": \"APPOINTMENT_NOT_FOUND\", \"errors\": []}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/appointments/00000000-0000-7000-8000-00000000ffff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments",
+                "00000000-0000-7000-8000-00000000ffff"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Malformed appointment ID",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 400, \"code\": \"VALIDATION_FAILED\", \"errors\": [[\"INVALID_UUID\", \"id\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/appointments/not-a-uuid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments",
+                "not-a-uuid"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Concurrency smoke",
+      "description": "AC-7: 50 requests for D2 at 14:00, which has one bay and one technician. A smoke check, not proof.",
+      "item": [
+        {
+          "name": "AC-7 50 simultaneous requests: one confirmed, 49 rejected",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 200}));",
+                  "const TOTAL = 50;",
+                  "const results = [];",
+                  "pm.collectionVariables.set('burstResults', '[]');",
+                  "pm.collectionVariables.set('burstWinner', '00000000-0000-0000-0000-000000000000');",
+                  "for (let i = 0; i < TOTAL; i++) {",
+                  "    const n = (i % 2) + 1;",
+                  "    pm.sendRequest({",
+                  "        url: pm.variables.replaceIn('{{baseUrl}}/appointments'),",
+                  "        method: 'POST',",
+                  "        header: {",
+                  "            'Content-Type': 'application/json',",
+                  "            'Idempotency-Key': pm.variables.replaceIn('{{$guid}}')",
+                  "        },",
+                  "        body: {",
+                  "            mode: 'raw',",
+                  "            raw: JSON.stringify({",
+                  "                customerId: pm.collectionVariables.get('customer' + n),",
+                  "                vehicleId: pm.collectionVariables.get('vehicle' + n),",
+                  "                serviceTypeId: pm.collectionVariables.get('brakeService'),",
+                  "                dealershipId: pm.collectionVariables.get('dealershipD2'),",
+                  "                startAt: pm.collectionVariables.get('week11') + 'T14:00:00Z'",
+                  "            })",
+                  "        }",
+                  "    }, (error, response) => {",
+                  "        let result = { status: 0, error: String(error) };",
+                  "        if (!error) {",
+                  "            const json = response.json();",
+                  "            result = {",
+                  "                status: response.code,",
+                  "                code: json.code,",
+                  "                id: json.id,",
+                  "                reasons: (json.errors || []).map(e => e.code)",
+                  "            };",
+                  "        }",
+                  "        results.push(result);",
+                  "        if (result.status === 201) {",
+                  "            pm.collectionVariables.set('burstWinner', result.id);",
+                  "        }",
+                  "        pm.collectionVariables.set('burstResults', JSON.stringify(results));",
+                  "    });",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const results = JSON.parse(pm.collectionVariables.get('burstResults'));",
+                  "const count = status => results.filter(r => r.status === status).length;",
+                  "console.log('AC-7 burst: ' + results.length + ' responses, ' + count(201) + ' x 201, ' + count(409) + ' x 409');",
+                  "",
+                  "pm.test('all 50 requests got a response', () => pm.expect(results).to.have.lengthOf(50));",
+                  "pm.test('exactly one is confirmed', () => pm.expect(count(201)).to.eql(1));",
+                  "pm.test('the other 49 are rejected with 409', () => pm.expect(count(409)).to.eql(49));",
+                  "pm.test('every rejection names a bay or technician reason', () => {",
+                  "    results.filter(r => r.status === 409).forEach(r => {",
+                  "        pm.expect(r.code).to.eql('SLOT_UNAVAILABLE');",
+                  "        pm.expect(r.reasons.some(c => c === 'NO_BAY_AVAILABLE' || c === 'NO_QUALIFIED_TECHNICIAN_AVAILABLE')).to.eql(true);",
+                  "    });",
+                  "});",
+                  "pm.test('the confirmed appointment is stored', () => {",
+                  "    pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('burstWinner'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/appointments/{{burstWinner}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments",
+                "{{burstWinner}}"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

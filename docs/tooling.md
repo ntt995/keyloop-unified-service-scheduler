@@ -26,6 +26,8 @@ approval and secrets rules. This file holds the assessment.
 | Docker | 29.9.3 | **Approved** (ADR [0006](adr/0006-container-based-local-runtime.md), 2026-11-28) | Docker Compose for the one-command local run. How integration tests use it is decided in the Phase 3 test-strategy ADR |
 | PostgreSQL | 18 (official container image) | **Approved** (ADR [0004](adr/0004-datastore-postgresql.md), 2026-11-28) | Runs as a container; no local install |
 | GitHub CLI (`gh`) | — | Not installed | Only needed if a GitHub remote is used |
+| Postman app | — | **Approved** (ADR [0010](adr/0010-postman-newman-smoke-tests.md), 2026-11-30) | Optional. Imports the files in `tests/api/postman/` from disk. Needs no account or cloud sync for this. Use only the repo's synthetic data |
+| Newman (through `npx`) | 6.2.3 | **Approved** (ADR 0010, 2026-11-30) | Runs this repo's collection against a local stack, from `scripts/api-smoke.sh` only. Needs Node and, on first use, the npm registry. On 2026-11-30 `npm audit` reported 19 vulnerabilities (1 critical) in its 148-package tree; only the top version is pinned. Run no third-party collections and use no real credentials |
 
 ## Approved libraries
 
@@ -59,3 +61,4 @@ Exact pins. Upgrades go through review ([ADR 0007](adr/0007-data-access-dapper-d
 | 2026-11-28 | Npgsql 10.0.4, Dapper 2.1.100 and dbup-postgresql 7.0.1 approved through ADR 0007 | Human (ADR acceptance) |
 | 2026-11-29 | xunit.v3 4.0.3, Microsoft.AspNetCore.Mvc.Testing 10.0.15 and Testcontainers.PostgreSql 4.17.0 approved through ADR 0009 | Human (ADR acceptance) |
 | 2026-11-29 | Microsoft.AspNetCore.OpenApi 10.0.15 and Microsoft.Extensions.ApiDescription.Server 10.0.15 approved through ADR 0008 | Human (ADR acceptance) |
+| 2026-11-30 | Postman app and Newman 6.2.3 approved through ADR 0010, for API smoke tests against the Compose stack | Human (ADR acceptance) |

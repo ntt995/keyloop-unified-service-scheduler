@@ -1,6 +1,6 @@
 # 0010. API smoke tests against the Compose stack: a Postman collection, run with Newman
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-30)
 - **Date:** 2026-11-30
 - **Deciders:** human; proposed by AI. The human chose "Postman + Newman" in planning
   (2026-11-30), **before** the dependency audit below was run
@@ -55,8 +55,9 @@ Facts checked on 2026-11-30:
 
 ## Decision
 
-Proposed: **Option A**, limited as follows. If the audit result isn't acceptable, the AI
-recommends Option B; the collection is the same file, and only the script is dropped.
+We choose **Option A**, limited as follows. The human accepted it after seeing the audit result.
+If the exposure stops being acceptable, Option B uses the same collection file, and only the
+script is dropped.
 
 1. **Scope:** an optional smoke test against a locally running Compose stack. It is **not** part of
    `scripts/verify.sh` and doesn't replace any .NET test, T8 or T9. Where the two disagree,
