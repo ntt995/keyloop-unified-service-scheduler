@@ -73,9 +73,6 @@ traceable record of AI collaboration.
 - Adding a new runtime or build dependency, MCP server, or external tool.
 - Adding or substantially changing a skill or this file.
 
-Record each approval in [`docs/ai-collaboration.md`](docs/ai-collaboration.md): date, what was
-approved, and by whom.
-
 ## 4. Restrictions against unapproved architectural changes
 
 An agent **must not** make an architectural change without an accepted ADR. A change is
@@ -106,7 +103,6 @@ docs/design/              requirements, capacity, HLD, detailed design (Phase 1+
 docs/plan/                Phase 4 tickets (index + one file per ticket)
 docs/adr/                 Architecture Decision Records; see docs/adr/README.md
 docs/tooling.md           tools and MCP servers: assessment and policy
-docs/ai-collaboration.md  living log of AI collaboration and human decisions
 ```
 
 - **Format:** Markdown. Diagrams in Mermaid, kept in the doc they explain.
@@ -206,10 +202,4 @@ before then.
 
 - Update them when an ADR is accepted, a convention is agreed, or a lesson learned changes how we
   work.
-- Every change to this file or a skill is approved (§3) and logged in `docs/ai-collaboration.md`
-  with the reason.
 - Keep them about process and rules. Design content belongs in `docs/design/` and `docs/adr/`.
-
-**Collaboration log.** Update [`docs/ai-collaboration.md`](docs/ai-collaboration.md) *as work
-happens*: significant prompts and recommendations, human decisions, rejected or corrected AI
-suggestions, verification results, and lessons learned. Don't reconstruct it at the end.
