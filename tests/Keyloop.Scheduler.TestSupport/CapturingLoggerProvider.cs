@@ -13,7 +13,8 @@ public sealed record CapturedLog(
     string Message,
     IReadOnlyDictionary<string, object?> State,
     string? TraceId,
-    string Category);
+    string Category,
+    Exception? Exception);
 
 /// <summary>
 /// An <see cref="ILoggerProvider"/> that keeps every entry in memory (ADR 0009 decision 5). The
@@ -82,7 +83,8 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
                 formatter(state, exception),
                 properties,
                 Activity.Current?.TraceId.ToString(),
-                category));
+                category,
+                exception));
         }
     }
 }

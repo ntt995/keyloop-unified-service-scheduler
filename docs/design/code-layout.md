@@ -16,6 +16,11 @@
   Entry 15): Application references only Domain and base .NET. It reports booking outcomes through
   the `IBookingOutcomeSink` port, and an adapter in the Api writes the log event (§2, §3.2, §3.4,
   §4, §5).
+- **Revised 2026-11-30 by human decision** (T4): `AddPersistence` takes a `PersistenceOptions`,
+  not an `IConfiguration`. Npgsql and Dapper don't bring the configuration or options types, and the
+  alternatives were a new package or a Persistence reference to ASP.NET Core. `AddPersistence` checks
+  the options and throws, so start-up still fails on a bad value. The Api binds the section (§3.3).
+  The same decision lets `Persistence.Tests` reference the `Microsoft.AspNetCore.App` framework.
 
 This document covers Phase 3 item 5: how the four HLD components (`architecture.md` §2.2) and the
 migrator (ADR 0007) map to projects, namespaces and the interfaces between them. The Phase 4 tickets
@@ -136,8 +141,8 @@ it's marked as an interface or a static class.
 
 | Type | Signature | Notes |
 |---|---|---|
-| `PersistenceOptions` | `ConnectionString` (string, required), `LockTimeoutMs` (int, required, > 0), `CommandTimeoutSeconds` (int, default 10), `MaxPoolSize` (int, default 80), `ConnectTimeoutSeconds` (int, default 5) | Config section `Persistence`. Values are from data-model §10.2. Validated at startup |
-| `PersistenceServiceCollectionExtensions` | `static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration configuration)` | Registers one `NpgsqlDataSource` (pool and timeouts applied through `NpgsqlConnectionStringBuilder`) and the three port implementations |
+| `PersistenceOptions` | `ConnectionString` (string, required), `LockTimeoutMs` (int, required, > 0), `CommandTimeoutSeconds` (int, default 10), `MaxPoolSize` (int, default 80), `ConnectTimeoutSeconds` (int, default 5, > 0) | Config section `Persistence`, bound by the Api. Values are from data-model §10.2. Checked by `AddPersistence` |
+| `PersistenceServiceCollectionExtensions` | `static IServiceCollection AddPersistence(this IServiceCollection services, PersistenceOptions options)` | Throws `InvalidOperationException`, without the connection string, if the options are not valid. Registers the options, one `NpgsqlDataSource` (pool and timeouts applied through `NpgsqlConnectionStringBuilder`) and the three port implementations. The host provides logging |
 | `AppointmentReader`, `ReferenceDataReader` | implement `IAppointmentReader`, `IReferenceDataReader` | Statements 1–3, fetch by ID |
 | `BookingTransaction` | implements `IBookingTransaction` | Statements 4–10 in **one method** (ADR 0007 rules 1–6) |
 | `InsertErrorMapper` | `static InsertErrorKind Classify(PostgresException e)`; `static BookingTransactionResult? MapAfterRelookup(InsertErrorKind kind, StoredBooking? stored, byte[] requestFingerprint, TimeSpan lockWait)` | ADR 0007 rule 4 / data-model §6, in one place. Pure, so every row is unit-testable. `null` means "unexpected" (`23505` with the key not stored): the caller logs an error and throws `UnexpectedInsertConflictException` |
@@ -178,9 +183,9 @@ it's marked as an interface or a static class.
 |---|---|---|
 | `PostgresFixture` | xUnit assembly fixture (`IAsyncLifetime`): `string OwnerConnectionString`, `string AppConnectionString`, `Task ResetAsync()`, `Task<IsolatedDatabase> CreateIsolatedDatabaseAsync()`; `record IsolatedDatabase(string Name, string OwnerConnectionString, string AppConnectionString) : IAsyncDisposable` (drops the database on dispose) | ADR 0009 rule 3 |
 | `FakeClock` | `sealed class FakeClock : TimeProvider`; `FakeClock(DateTimeOffset now)`; `void Set(DateTimeOffset now)`; `override DateTimeOffset GetUtcNow()`; `int UtcNowCalls` (count of `GetUtcNow` calls) | The call count lets T5 prove that a replay never reads the clock |
-| `CapturingLoggerProvider` | `IReadOnlyList<CapturedLog> Entries`; `CapturedLog(LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> State, string? TraceId, string Category)` | NFR-7 assertions |
+| `CapturingLoggerProvider` | `IReadOnlyList<CapturedLog> Entries`; `CapturedLog(LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> State, string? TraceId, string Category, Exception? Exception)` | NFR-7 assertions |
 | `SeedIds` | `static class` with the seed UUIDs (T2) | |
-| `PgActivity` | `static Task WaitForBlockedAppSessionAsync(string ownerConnectionString, TimeSpan timeout)`; `static Task<int> CountIdleInTransactionAsync(string ownerConnectionString)` | Polls `pg_stat_activity` (`usename = 'scheduler_app'`, `wait_event_type = 'Lock'`), so two-session tests coordinate on real blocking, not sleeps |
+| `PgActivity` | `static Task WaitForBlockedAppSessionAsync(string appConnectionString, TimeSpan timeout)`; `static Task<int> CountIdleInTransactionAsync(string appConnectionString)` | Polls `pg_stat_activity` (`usename = 'scheduler_app'`, `wait_event_type = 'Lock'`), so two-session tests coordinate on real blocking, not sleeps. It connects as `scheduler_app`: PostgreSQL hides another role's `state` and `wait_event_type`, from the owner too (observed in T4) |
 | `TestData` | `static Task<(Guid CustomerId, Guid VehicleId)> AddCustomerWithVehicleAsync(string ownerConnectionString)`; `static Task InsertAppointmentAsync(string ownerConnectionString, …)` | Arranges data as the owner. The seed is not changed |
 
 Helpers that stay inside one test project are not listed here: `KeyloopApiFactory` and
@@ -197,6 +202,13 @@ recording `IBookingOutcomeSink` (Application.Tests).
     violation, unexpected insert conflict), it logs one Error entry with the specifics (for example
     the dealership ID) before it throws (ADR 0007 rule 2b). Tests that need "the error log naming X"
     assert on this entry, whose category is `Keyloop.Scheduler.Persistence.*`.
+  - **If the rollback fails** (ADR 0007 rule 2b, unchanged; this design revised 2026-11-30 by
+    human decision), that failure gets its own Error entry, which names the original error. The
+    original error still
+    decides the outcome. For a unique-key or vehicle conflict, the conflict also gets its own
+    Warning entry, and the key is looked up once on a new connection.
+  - **If the lookup after a conflict fails**, on either connection, Persistence logs an Error entry,
+    gives no outcome and throws the original conflict. Nothing is retried.
   - Application records outcome `Error` through `IBookingOutcomeSink` (NFR-7, §5) and rethrows.
     The Api adapter writes that event at Error level. The exception object is not part of it.
   - The Api exception handler logs the exception once, with the trace ID, and writes

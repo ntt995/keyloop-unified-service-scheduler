@@ -64,14 +64,17 @@ try
 catch InvalidOperationException from st. 6:
   RollbackAsync; log Error {DealershipId}; throw LockRowMissingException
 catch PostgresException e:
-  RollbackAsync (a rollback failure is logged with e, never replaces it)
+  RollbackAsync (a rollback failure gets its own entry, naming e; it never replaces e)
   kind = InsertErrorMapper.Classify(e)
   LockTimeout            → log Warning; return Busy(lockWait so far)
   IdempotencyKeyUnique | VehicleOverlap
-                         → stored = FindByKey on the SAME connection, after RollbackAsync
-                           succeeded, with no transaction (one pool slot per request). If the
-                           rollback failed, the connection is broken: log both errors, rethrow
-                           the original (ADR 0007 rule 2b)
+                         → stored = FindByKey with no transaction. If RollbackAsync
+                           succeeded, on the SAME connection (one pool slot per request). If
+                           it failed, log the rollback failure and the conflict as separate
+                           entries and use a fresh connection (ADR 0007 rule 2b, unchanged;
+                           ticket revised 2026-11-30 by human decision)
+                           One attempt. If the lookup throws: log it, give no outcome, and
+                           rethrow the original conflict
                            result = MapAfterRelookup(kind, stored, fingerprint, lockWait)
                            null → log Error; throw UnexpectedInsertConflictException
   BayOrTechnicianOverlap → log Error "lock protocol violated"; throw LockProtocolViolationException
@@ -95,7 +98,8 @@ catch PostgresException e:
 - **Options validation:**
   - `LockTimeoutMs` is required and > 0;
   - `LockTimeoutMs < CommandTimeoutSeconds × 1000`;
-  - `MaxPoolSize` > 0.
+  - `MaxPoolSize` > 0;
+  - `ConnectTimeoutSeconds` > 0.
 
   It runs through `ValidateOnStart`. The HTTP-timeout comparison is added in T6.
 
@@ -200,8 +204,8 @@ or app), begins a transaction and keeps it open until told. "Wait until blocked"
 | T4-08 | B1+T1 and B2+T2 booked 09:00–10:00; Execute 09:30 → `Unavailable[NoBayAvailable]`, no row | FR-4 | — |
 | T4-09 | **Lock protocol:** B1+T1 booked 09–10. Hold D1 lock row and insert B2+T2 09–10 (uncommitted). Start Execute (Oil 09:30) → wait until blocked → commit the holder → result `Unavailable[NoBayAvailable]` | AC 1, V-10 | Lock skipped or combined with the read → `23P01` |
 | T4-10 | **Documented counter-run** (raw SQL, no product code): the waiter `BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;` then lock (blocks), holder commits, waiter reads overlaps (sees 0) and inserts B2 → asserts `23P01` | AC 1, ADR 0005 "Why each rule matters" | — (documents why rule 1 exists) |
-| T4-11 | **Isolation explicit:** isolated DB with `ALTER ROLE scheduler_app IN DATABASE … SET default_transaction_isolation = 'repeatable read'`; repeat T4-09 through `BookingTransaction` → `Unavailable[NoBayAvailable]` | AC 2, V-16 | `BeginTransactionAsync()` without a level → stale snapshot → exception |
-| T4-12 | **Lock timeout:** options `LockTimeoutMs=500`, `MaxPoolSize=1`; hold D1 lock row; Execute → `Busy` in 500–1500 ms; no row for key; release; `SHOW lock_timeout` via the same data source → `0`; idle-in-transaction count 0 | AC 3, V-13 | No `SET LOCAL` → waits up to the Command Timeout; `SET` without `LOCAL` → leaks `500ms` |
+| T4-11 | **Isolation explicit:** isolated DB with `ALTER ROLE scheduler_app IN DATABASE … SET default_transaction_isolation = 'repeatable read'`; repeat T4-09 through `BookingTransaction` → `Unavailable[NoBayAvailable]` | AC 2, V-16 | An explicit `RepeatableRead` → stale snapshot → exception. An omitted level isn't caught: Npgsql 10.0.4 then starts Read Committed itself (observed 2026-11-30), so only review keeps the explicit level that ADR 0005 rule 1 requires |
+| T4-12 | **Lock timeout:** options `LockTimeoutMs=500`, `MaxPoolSize=1`; hold D1 lock row; Execute → `Busy` in 500–1500 ms; no row for key; release; `SHOW lock_timeout` via the same data source → `0`; idle-in-transaction count 0 | AC 3, V-13 | No `SET LOCAL` → waits up to the Command Timeout. A plain `SET` isn't caught here: the rollback undoes it, and Npgsql resets pooled connections (observed 2026-11-30). `Execute__CommittedBooking__LeavesNoLockTimeoutOnTheConnection` catches it |
 | T4-13 | **Bay or technician overlap bypassing the lock** (theory): owner holds an uncommitted insert, without taking the lock, of (a) B1 + T3 09–10, or (b) B2 + T1 09–10, other vehicle; Execute Oil 09:00 (picks B1/T1) → wait until blocked → commit holder → `LockProtocolViolationException`; one Persistence Error log; no row for key | AC 6 | `23P01` mapped to availability or leaked |
 | T4-14 | **Vehicle at another dealership, key not stored:** owner holds an uncommitted insert of V1 at D2 09–10 (key K2); Execute V1 at D1 09:00 (key K1) → blocked → commit → `Unavailable[VehicleAlreadyBooked]` | AC 4, V-08 (deterministic), V-47 | Vehicle `23P01` → server error |
 | T4-15 | **Same key at another dealership, different payload:** owner holds an uncommitted insert with K at D2 (other vehicle); Execute with K at D1 → blocked → commit → `KeyReused` | AC 4, V-04 (deterministic) | Re-lookup missing |
