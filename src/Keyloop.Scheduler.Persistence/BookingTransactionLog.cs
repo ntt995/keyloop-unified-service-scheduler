@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 
 namespace Keyloop.Scheduler.Persistence;
@@ -55,20 +56,21 @@ internal static class BookingTransactionLog
             "The key lookup after a conflict at dealership {DealershipId} (SQLSTATE {SqlState}, constraint {Constraint}) failed. The outcome is unknown, so the conflict is rethrown.");
 
     public static void LockTimedOut(ILogger logger, Guid dealershipId, TimeSpan lockWait, Exception error) =>
-        LockTimedOutMessage(logger, dealershipId, (long)lockWait.TotalMilliseconds, error);
+        Write(dealershipId, () =>
+            LockTimedOutMessage(logger, dealershipId, (long)lockWait.TotalMilliseconds, error));
 
     public static void LockRowMissing(ILogger logger, Guid dealershipId, Exception error) =>
-        LockRowMissingMessage(logger, dealershipId, error);
+        Write(dealershipId, () => LockRowMissingMessage(logger, dealershipId, error));
 
     public static void LockProtocolViolated(ILogger logger, Guid dealershipId, string? constraint, Exception error) =>
-        LockProtocolViolatedMessage(logger, dealershipId, constraint, error);
+        Write(dealershipId, () => LockProtocolViolatedMessage(logger, dealershipId, constraint, error));
 
     public static void UnexpectedConflict(ILogger logger, Guid dealershipId, string? constraint, Exception error) =>
-        UnexpectedConflictMessage(logger, dealershipId, constraint, error);
+        Write(dealershipId, () => UnexpectedConflictMessage(logger, dealershipId, constraint, error));
 
     public static void DatabaseError(
         ILogger logger, Guid dealershipId, string sqlState, string? constraint, Exception error) =>
-        DatabaseErrorMessage(logger, dealershipId, sqlState, constraint, error);
+        Write(dealershipId, () => DatabaseErrorMessage(logger, dealershipId, sqlState, constraint, error));
 
     public static void RollbackFailed(
         ILogger logger,
@@ -77,14 +79,40 @@ internal static class BookingTransactionLog
         string? originalSqlState,
         string? originalConstraint,
         Exception rollbackFailure) =>
-        RollbackFailedMessage(
-            logger, dealershipId, originalError, originalSqlState, originalConstraint, rollbackFailure);
+        Write(dealershipId, () => RollbackFailedMessage(
+            logger, dealershipId, originalError, originalSqlState, originalConstraint, rollbackFailure));
 
     public static void ConflictAfterFailedRollback(
         ILogger logger, Guid dealershipId, string sqlState, string? constraint, Exception conflict) =>
-        ConflictAfterFailedRollbackMessage(logger, dealershipId, sqlState, constraint, conflict);
+        Write(dealershipId, () =>
+            ConflictAfterFailedRollbackMessage(logger, dealershipId, sqlState, constraint, conflict));
 
     public static void ConflictLookupFailed(
         ILogger logger, Guid dealershipId, string sqlState, string? constraint, Exception lookupFailure) =>
-        ConflictLookupFailedMessage(logger, dealershipId, sqlState, constraint, lookupFailure);
+        Write(dealershipId, () =>
+            ConflictLookupFailedMessage(logger, dealershipId, sqlState, constraint, lookupFailure));
+
+    // Logging is telemetry, so it never changes the booking's outcome (code-layout §4), and a
+    // logging provider that throws makes the log call throw. Standard error doesn't depend on the
+    // logging pipeline.
+    private static void Write(Guid dealershipId, Action log, [CallerMemberName] string name = "")
+    {
+        try
+        {
+            log();
+        }
+        catch (Exception loggingFailure)
+        {
+            try
+            {
+                Console.Error.WriteLine(
+                    $"Persistence log {name} for dealership {dealershipId} may not have been written: {loggingFailure}");
+            }
+            catch (Exception)
+            {
+                // Silent, as in BookingService, an exception to AGENTS.md §6 (code-layout §4): the
+                // logger and the fallback have both failed, and throwing would change the outcome.
+            }
+        }
+    }
 }

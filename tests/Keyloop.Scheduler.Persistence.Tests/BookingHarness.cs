@@ -22,10 +22,18 @@ internal sealed class BookingHarness : IAsyncDisposable
     private readonly ServiceProvider _provider;
 
     // The default lock timeout is long enough that only a test that wants "busy" gets it.
-    public BookingHarness(string appConnectionString, int lockTimeoutMs = 5000, int maxPoolSize = 80)
+    public BookingHarness(
+        string appConnectionString, int lockTimeoutMs = 5000, int maxPoolSize = 80, ILoggerProvider? alsoLogTo = null)
     {
         _provider = new ServiceCollection()
-            .AddLogging(logging => logging.AddProvider(Logs))
+            .AddLogging(logging =>
+            {
+                logging.AddProvider(Logs);
+                if (alsoLogTo is not null)
+                {
+                    logging.AddProvider(alsoLogTo);
+                }
+            })
             .AddPersistence(new PersistenceOptions
             {
                 ConnectionString = appConnectionString,

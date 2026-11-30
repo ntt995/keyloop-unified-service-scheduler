@@ -50,6 +50,10 @@ flowchart LR
 
 T2 and T3 are independent and can run in parallel. T7 and T8 are independent too.
 
+**Required gate between T5 and T6** (human decision, 2026-11-30): T5 was built in parallel with T4,
+so after the two are merged, the
+[T4/T5 integration gate](T5-application.md#integration-gate-required-after-merging-t4) must pass.
+
 ## 2. Global constraints (apply to every ticket)
 
 Values are copied from the accepted documents. A ticket that needs to break one stops, and the

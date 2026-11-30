@@ -176,8 +176,10 @@ public sealed class BookingLockProtocolTests(PostgresFixture fixture) : IAsyncLi
         await using var harness = new BookingHarness(isolated.AppConnectionString, maxPoolSize: 1);
         var request = await harness.RequestAsync(dealershipId: dealership);
 
-        await Assert.ThrowsAsync<LockRowMissingException>(() => harness.ExecuteAsync(request));
+        var failure = await Assert.ThrowsAsync<LockRowMissingException>(() => harness.ExecuteAsync(request));
 
+        // The lock was asked for, so a wait is reported, however short.
+        Assert.True(FailedTransactionLockWait.Find(failure) > TimeSpan.Zero);
         var logged = Assert.Single(PersistenceLogs(harness));
         Assert.Equal(LogLevel.Error, logged.Level);
         Assert.Equal(dealership, logged.State["DealershipId"]);
