@@ -36,14 +36,16 @@ errors go through one writer so none can leak internals (NFR-6).
 ## Implementation notes
 
 - **Composition:**
-  - `AddPersistence(config)`. T5 already registers `BookingService` and `AppointmentQueries` as
-    factories (there is no `AddApplication`, code-layout §2). Once every dependency is registered,
-    make them `AddSingleton<BookingService>()` and `AddSingleton<AppointmentQueries>()`, so that
-    start-up checks them, and replace T5-23, which expects a start without ports.
+  - `AddPersistence(options)`. The Api binds the `Persistence` section to `PersistenceOptions`;
+    `AddPersistence` checks it and throws (code-layout §3.3, revised in T4).
+  - T5 already registers `BookingService` and `AppointmentQueries` as factories (there is no
+    `AddApplication`, code-layout §2). Once every dependency is registered, make them
+    `AddSingleton<BookingService>()` and `AddSingleton<AppointmentQueries>()`, so that start-up
+    checks them, and replace T5-23, which expects a start without ports.
   - `TimeProvider.System` as a singleton.
   - `IBookingOutcomeSink` → `LoggingBookingOutcomeSink` as a singleton. `BookingService` (T5)
     can't be resolved without it.
-  - `HttpOptions` and `PersistenceOptions` with `ValidateOnStart`, plus a validator calling
+  - `HttpOptions` with `ValidateOnStart`, plus a validator calling
     `StartupValidation.ValidateTimeouts` (lock < command < HTTP, ADR 0007 rule 2a).
   - `TimeZoneStartupCheck : IHostedService` calls `ValidateTimeZonesAsync`, which throws on the first
     zone that doesn't resolve, naming the dealership ID (data-model §9).

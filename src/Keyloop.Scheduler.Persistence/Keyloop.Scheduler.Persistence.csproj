@@ -6,6 +6,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Keyloop.Scheduler.Persistence.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Keyloop.Scheduler.Application\Keyloop.Scheduler.Application.csproj" />
     <ProjectReference Include="..\Keyloop.Scheduler.Domain\Keyloop.Scheduler.Domain.csproj" />
   </ItemGroup>

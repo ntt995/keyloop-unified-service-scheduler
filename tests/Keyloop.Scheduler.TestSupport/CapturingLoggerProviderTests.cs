@@ -43,6 +43,17 @@ public class CapturingLoggerProviderTests
     }
 
     [Fact]
+    public void Log__WithAnException__CapturesThatException()
+    {
+        using var provider = new CapturingLoggerProvider();
+        var failure = new InvalidOperationException("boom");
+
+        LogBooked(provider.CreateLogger("test"), Guid.Empty, failure);
+
+        Assert.Same(failure, Assert.Single(provider.Entries).Exception);
+    }
+
+    [Fact]
     public void Log__NoActivity__TraceIdIsNull()
     {
         using var provider = new CapturingLoggerProvider();

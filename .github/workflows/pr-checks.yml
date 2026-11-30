@@ -48,7 +48,11 @@ jobs:
             tests for changed behavior. Cite file and line for each finding.
             Post one summary with gh pr comment. Refer readers to Verify .NET
             for test results. Your only write is the summary comment.
+          # The CLI applies --max-turns to model rounds, but the action also fails the
+          # job when num_turns (prompt plus one per tool result) exceeds it, so leave
+          # room for parallel tool calls. timeout-minutes still bounds the job.
+          # https://github.com/anthropics/claude-code-action/issues/1795
           claude_args: >-
             --model claude-opus-5-5
-            --permission-mode default --max-turns 20
+            --permission-mode default --max-turns 60
             --allowedTools "Read,Glob,Grep,Bash(gh pr diff:*),Bash(gh pr comment:*)"
