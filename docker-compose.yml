@@ -23,6 +23,9 @@ services:
       retries: 30
 
   migrator:
+    # Docker's init runs as process 1. As process 1 itself, a .NET process with an unhandled
+    # exception doesn't exit: it stays running and uses a full CPU core.
+    init: true
     build:
       context: .
       dockerfile: deploy/migrator.Dockerfile
@@ -34,6 +37,8 @@ services:
     restart: "no"
 
   api:
+    # As for the migrator: a failed startup must end the container.
+    init: true
     build:
       context: .
       dockerfile: deploy/api.Dockerfile

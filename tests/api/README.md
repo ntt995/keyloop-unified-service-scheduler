@@ -35,9 +35,10 @@ vulnerabilities, so run only this repo's collection with it.
 These steps haven't been tried in the Postman app yet; only the Newman run has. Whether the app
 needs you to sign in to import and run the files isn't verified either.
 
-**If the API doesn't answer** although its container is running, run `docker compose restart api`.
-If the API starts while the database is unreachable, it logs `Hosting failed to start` but the
-process stays up and doesn't recover by itself (seen 2026-11-30).
+**If the API doesn't answer,** check `docker compose ps -a` and `docker compose logs api`. If its
+startup failed, for example because the database was unreachable, the container has exited.
+Compose doesn't restart it: fix the cause, then run `docker compose up -d`.
+`./scripts/check-startup-exit.sh` checks that a failed startup ends the container.
 
 ## What it covers
 
