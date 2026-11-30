@@ -44,6 +44,34 @@ Corrections go in a new entry that references the old one.
 | 2026-11-28 | 3 | Lock timeout mandatory in ADR 0007 (rule 2a): required config, transaction-scoped, less than Command and HTTP timeouts; pool sized with it in the concurrency step | Human (raised the issue) | Entry 5 |
 | 2026-11-28 | 3 | Lock timeout applied with `SET LOCAL` (not `set_config`); `55P03` → retryable busy response with explicit rollback and connection release; contention/timeout integration test | Human | Entry 5 |
 | 2026-11-28 | 3 | ADR 0007 accepted: Dapper over Npgsql 10.0.4, DbUp migrations in a one-shot Compose job, separate DB roles | Human | Entry 5 |
+| 2026-11-28 | 3 | UUID primary keys everywhere | Human (AI recommended) | Entry 6 |
+| 2026-11-28 | 3 | Data model and concurrency details as one design document | Human (AI recommended) | Entry 6 |
+| 2026-11-29 | 3 | data-model: booking transaction boundary made explicit (statements 4–10, one connection, one transaction); lock statement via `QuerySingleAsync<int>`; missing-lock-row integration test added. Whether this needs an ADR superseding ADR 0007 rule 2.2 is open (DM-3) | Human (requested) | Entry 7 |
+| 2026-11-29 | 3 | DM-3: `QuerySingleAsync<int>` for the lock statement accepted as a detailed-design refinement; no ADR superseding ADR 0007 rule 2.2 | Human (AI recommended) | Entry 8 |
+| 2026-11-29 | 3 | DM-2: architecture Q-2 (pick rule) marked resolved, pointing to data-model §10.4 | Human (AI recommended) | Entry 8 |
+| 2026-11-29 | 3 | Data model and concurrency details (`data-model.md`) approved | Human | Entry 8 |
+| 2026-11-29 | 3 | API contract published as Markdown plus an OpenAPI 3.1 document generated from the code (ADR 0008 drafted, Proposed) | Human (AI recommended Markdown only) | Entry 9 |
+| 2026-11-29 | 3 | Generated OpenAPI both served (`/openapi/v1.json`) and committed at build time | Human (AI recommended) | Entry 9 |
+| 2026-11-29 | 3 | Status mapping: 201 (replay same 201), 400, 422 rules / key reuse, 409 slot unavailable, 503 + Retry-After, 500, 404; Problem Details + `code` + `errors` + trace ID | Human (AI proposed) | Entry 9 |
+| 2026-11-29 | 3 | `startAt` must be a whole minute (otherwise 400) | Human (AI recommended) | Entry 9 |
+| 2026-11-29 | 3 | Phase 3 items 5 and 6 settled in the Phase 4 planning conversation, before tickets were written | Human (AI recommended) | Entry 10 |
+| 2026-11-29 | 3 | Code layout: five projects (Api / Application / Domain / Persistence / Migrator); Persistence owns the whole booking-transaction method (`code-layout.md`, Proposed) | Human (AI recommended three projects plus a guard script) | Entry 10 |
+| 2026-11-29 | 3 | Minimal APIs, not controllers | Human (AI recommended) | Entry 10 |
+| 2026-11-29 | 3 | Tests get PostgreSQL from Testcontainers; xUnit v3 with WebApplicationFactory (ADR 0009, Proposed) | Human (AI recommended) | Entry 10 |
+| 2026-11-29 | 3 | Phase 4 tickets sliced layer by layer (T0–T9 in `docs/plan/`) | Human (AI recommended walking skeleton plus vertical slices) | Entry 10 |
+| 2026-11-29 | 3 | Code names renamed from `Usc.Scheduler.*` to `Keyloop.Scheduler.*` (projects, namespaces, solution), and `UscApiFactory` / `UscProblem` to `KeyloopApiFactory` / `KeyloopProblem`, in `code-layout.md`, ADR 0009 and `docs/plan/`. The fingerprint tag `usc-booking-v1` and the `USC:` commit prefix are unchanged | Human | Entry 10 |
+| 2026-11-29 | 3 | Fingerprint layout tag renamed `usc-booking-v1` → `keyloop-booking-v1` in `api-contract.md` §6 (still Proposed); test vectors recomputed (shell `shasum` and Python, both `e4c0b2ca…581e` / `b0865242…c516`, 187 bytes); `code-layout.md` and T3 updated. The `USC:` commit prefix is unchanged | Human | Entry 10 |
+| 2026-11-29 | 3 | ADR 0009 accepted: xUnit v3 on Microsoft Testing Platform, WebApplicationFactory (Mvc.Testing 10.0.15), Testcontainers.PostgreSql 4.17.0 ("LGTM now. approve on ADR 0009") | Human | Entry 11 |
+| 2026-11-29 | 3 | ADR 0008 acceptance confirmed: OpenAPI 3.1 generated at run time and build time, committed at `docs/api/openapi.json`; both packages at 10.0.15 ("I actually approve it", in reply to the AI asking to confirm ADR 0008) | Human | Entry 11 |
+| 2026-11-29 | 3 | `code-layout.md` approved (five projects, reference direction, exact names) | Human | Entry 12 |
+| 2026-11-29 | 3 | `api-contract.md` approved, with four details added: duplicate property → `400 INVALID_JSON`; JSON `null` counts as missing (`REQUIRED`); `UNKNOWN_PROPERTY` keeps its catalogue position, body order inside it; 16 KB body limit with the framework `413` | Human (AI proposed the details) | Entry 12 |
+| 2026-11-29 | 3 | AGENTS.md §5: `docs/plan/` added to the documentation tree (reason: Phase 4 tickets need a home that the tree lists) | Human | Entry 12 |
+| 2026-11-29 | 3→4 | Phase 3 complete; Phase 4 (implementation) opened, starting with T1 | Human | Entry 12 |
+| 2026-11-29 | 4 | Install the GitHub CLI (`gh`) as a dev tool, for PR status in Claude Code ("install gh for PR status") | Human | Entry 17 |
+| 2026-11-30 | 4 | Approval to implement T6 ("execute implement plan on @docs/plan/T6-api.md") | Human | Entry 19 |
+| 2026-11-30 | 4 | ADR 0010 accepted: Postman collection run with Newman 6.2.3, as an optional smoke test against Compose ("execute the plan", in reply to the AI's three options after it reported the audit result) | Human (AI recommended) | Entry 20 |
+| 2026-11-30 | 4 | `init: true` for the API and migrator in Compose, to end the startup hang ("yes, apply option 1") | Human (AI recommended) | Entry 22 |
+| 2026-11-30 | 4 | T6 accepted, with a pull request ("yes accept t6"). Merge `compose-init-fix` into `postman-api-smoke-tests` after T6 is settled. Leave this log uncommitted for now | Human | Entry 23 |
 
 ---
 
@@ -412,3 +440,591 @@ template placeholder). Mermaid diagrams were not rendered.
 - Not done yet (each needs its own approval): the `dotnet-development` and `database-design`
   skills (AGENTS.md §10), and the lock-protocol check in `project-code-review` (ADR 0005 and
   0007 follow-ups).
+
+### Entry 6 — Phase 3: data model and concurrency details
+
+- **Human decisions (2026-11-28):** UUID primary keys everywhere (AI recommended; reason:
+  unguessable appointment IDs while there's no authentication, R-1). Phase 3 items 2 and 3 (data
+  model, concurrency details) written as one document (AI recommended, because constraint names,
+  lock target, grants and timeouts depend on each other).
+- **Drafted:** `docs/design/data-model.md` (Proposed): schema in `scheduler`; composite foreign keys
+  as database backstops for I-3, I-4 and I-6; the three exclusion constraints plus a dealership
+  range index; roles `scheduler_owner` (migrator) and `scheduler_app` (API, least privilege)
+  created by a PostgreSQL init script; seed data that reproduces the acceptance-example setup;
+  time handling; and concurrency details: a lock on a separate `dealership_booking_lock` row (three
+  options compared), `lock_timeout` 3000 ms < Command Timeout 10 s < HTTP 15 s, pool 80, and the
+  deterministic pick rule (resolves architecture Q-2).
+- **Evidence instead of assertion:** the AI ran the schema on a throwaway PostgreSQL 18.7 container
+  (Docker and the PostgreSQL 18 image were already approved; scripts kept in the scratchpad,
+  container removed). Results recorded in data-model §11. Three findings changed or confirmed the
+  design:
+  - Exclusion checks **do wait** for an uncommitted conflicting transaction. This settles ADR 0007's
+    open assumption (it had been recorded as unverified because the docs don't say).
+  - In the double violation, the reported error **depends on constraint creation order** (`23505`
+    with this schema, `23P01` when the exclusion constraint is created first). This is empirical
+    proof that ADR 0007 rule 4's re-lookup is required.
+  - The ADR 0005 lock-protocol rules hold exactly as written: a separate read after the lock sees
+    the winner's row; a combined statement or Repeatable Read sees stale data.
+- Design finding from the docs check: locking the dealership row with `FOR UPDATE` would need
+  `UPDATE` privilege on `dealership`, and conflicts with `FOR KEY SHARE`. That led to the
+  separate lock table, where the API's `UPDATE` grant touches no business data.
+- **Not verified yet** (Phase 4 tests listed in data-model §12): query plans at volume, storage
+  per row with six indexes, Npgsql behaviour on pool exhaustion, time-zone data in the API image.
+- Lesson: a short run against the real engine resolved two assumptions that the docs left open.
+  When a design depends on engine behaviour, prototype it in a container before writing the
+  design down.
+
+### Entry 7 — Phase 3: booking transaction boundary and the lock-row invariant
+
+- **Human request (2026-11-29):** make the transaction boundary explicitly cover statements 4–10
+  on one connection and one transaction; consider replacing `ExecuteAsync` with
+  `QuerySingleAsync<int>` for the lock statement, to enforce the lock-row invariant and fail fast
+  when the row is missing; add an integration test for the missing-row case (server error,
+  rollback, zero inserts).
+- **AI correction of its own draft:** data-model §5 said "statements 4 to 8 run in one
+  transaction". That was wrong: the insert (9) and the commit (10) are inside it too. Now fixed.
+- **Evidence before adopting the suggestion:** the AI ran a scratchpad prototype (Dapper 2.1.100,
+  Npgsql 10.0.4, PostgreSQL 18.7 in a throwaway container). `ExecuteAsync` returns `-1` whether or
+  not the lock row exists, so the wording in ADR 0007 rule 2.2 ("as its own `ExecuteAsync`") would
+  let a booking continue **unlocked** without any error. `QuerySingleAsync<int>` returns `1` and
+  holds the lock, or throws `InvalidOperationException` before the insert. A further finding: that
+  exception is client-side, so the server transaction is **not** aborted. The explicit rollback in
+  ADR 0007 rule 2b is required for this case, not just defensive. Results are in data-model §11.
+- **ADR conformance flagged, not fixed:** the design now departs from ADR 0007 rule 2.2's
+  wording. The ADR was not edited (AGENTS.md §4–5). Raised as open question DM-3 for the human.
+- Lesson: a rule that names a specific API call can quietly drop an invariant. "Must return
+  exactly one row" needs a call that can see the rows.
+
+### Entry 8 — Phase 3: data model approved
+
+- **Approval (2026-11-29):** the human approved `docs/design/data-model.md` ("it is ok now.
+  approve the doc"), including the Entry 7 revision.
+- **Open questions settled at approval.** The AI asked about both, not assuming that approving the
+  doc also settled them:
+  - DM-3: detailed-design refinement (AI recommended). ADR 0007 is unchanged, and data-model §10.1
+    is the reference for how statement 6 is called.
+  - DM-2: architecture Q-2 marked resolved, pointing to data-model §10.4 (AI recommended).
+    `architecture.md` status line notes the amendment.
+- Remaining Phase 3 work: the API contract (Problem Details, busy-response status), and the
+  test-strategy decision referenced in data-model §8.
+
+### Entry 9 — Phase 3: API contract (brainstorm and drafts)
+
+- **Request (2026-11-29):** "/superpowers:brainstorming the api contract", in plan mode. The AI
+  read ADR 0003, requirements, architecture §3–4 and §7, ADR 0007 rule 4 and data-model first.
+  Then it asked one question at a time, each where the answer changed what gets built.
+- **Human decisions:** see the four decision rows above.
+  - On the contract form, the human chose generated OpenAPI over the AI's "Markdown only"
+    recommendation.
+  - The human asked to clarify the contract's scope before choosing. The AI listed what is
+    already decided elsewhere and what the contract decides, then asked again.
+- **Facts checked before writing:**
+  - Microsoft Learn MCP: OpenAPI generation needs `Microsoft.AspNetCore.OpenApi`; build-time
+    output needs `Microsoft.Extensions.ApiDescription.Server`.
+  - nuget.org (web-fetch subagent): both packages at 10.0.15 (11.0.0 targets .NET 11).
+  - IETF Idempotency-Key draft -09: 400 / 422 / 409.
+  - RFC 9457 and RFC 9110.
+- **Finding that changed the ADR:** build-time generation **launches the app's entry point**
+  with a mock server. Startup work that needs the database (the time-zone check in data-model §9)
+  must be skipped during generation, or the build fails without a database. It became ADR 0008
+  rule 3 and a "build without a database" check. Environment selection for build-time generation
+  only arrives in .NET 11.
+- **Drafted (Proposed):** `docs/adr/0008-openapi-document-generation.md` and
+  `docs/design/api-contract.md`. ADR index updated.
+- **Builder check** (fresh subagent; given only the documents and the repo). Six questions,
+  sorted:
+  - Already answered by the agreed Phase 3 order: the test stack (test-strategy item);
+    minimal APIs vs controllers and the project layout (item 5).
+  - Settled by the AI and marked as AI calls 12–15 in the contract: which error entries carry a
+    `field` and in what order; the 15 s HTTP timeout returns `500 INTERNAL_ERROR`, not a bare
+    `504`; booking database calls ignore request cancellation, so a commit is never cut off;
+    the OpenAPI document declares the request type, the required header and one problem schema.
+  - For the human: approval of both documents. No other open question.
+- **Verification:** fingerprint test vectors computed two independent ways (shell `shasum`,
+  Python `hashlib`), with matching hashes. Relative links in both files resolve.
+- Lesson: generating something at build time can mean running the app at build time. Check what
+  a build step executes before treating it as "just tooling".
+
+### Entry 10 — Phase 3 close-out planning: code layout, test strategy, Phase 4 tickets
+
+- **Request (2026-11-29):** "/superpowers:brainstorming now plan for the implementation detail
+  based on what we have analyze here. break into multiple tickets from code scaffold to refine each
+  ticket with acceptance criteria, testcases, workflow diagram, how to test document". Plan mode.
+- **AI finding before planning:** two Phase 3 items were still open: item 5 (layout) and item 6
+  (test strategy). The tickets' test cases depend on them. Also found: ADR 0008's file says Accepted,
+  but the index says Proposed and there's no logged approval; `api-contract.md` is still Proposed.
+  The human chose to settle items 5 and 6 in the same conversation (AI recommended).
+- **Human decisions** (see the decision-log rows):
+  - The human asked for a pros-and-cons comparison of three versus five projects, then chose
+    **five projects** over the AI's three-project recommendation. Persistence owns the whole
+    booking-transaction method, so the ADR 0005 lock protocol stays in one method.
+  - Minimal APIs; Testcontainers; xUnit v3 with WebApplicationFactory (all AI recommended).
+  - **Layer-by-layer** ticket slicing, over the AI's walking-skeleton recommendation.
+  - AI calls stated without objection: `TimeProvider` with a hand-written fake; no assertion library
+    (FluentAssertions v8 is commercially licensed); NFR-4 measured inside integration tests;
+    `scripts/verify.sh` instead of CI; tickets in `docs/plan/`.
+- **Facts checked before writing ADR 0009:**
+  - nuget.org via a web-fetch subagent: xunit.v3 4.0.3 (brings `xunit.v3.mtp-v2`),
+    Microsoft.Testing.Platform 2.5.3, Microsoft.AspNetCore.Mvc.Testing 10.0.15 and 11.0.0,
+    Testcontainers(.PostgreSql) 4.17.0, xunit.runner.visualstudio, Microsoft.NET.Test.Sdk.
+  - Microsoft Learn MCP: native MTP mode of `dotnet test` in the .NET 10 SDK (`global.json` test
+    runner); WebApplicationFactory and `public partial class Program`; OpenAPI build-time options
+    (`OpenApiGenerateDocumentsOptions --file-name`).
+- **Finding that shaped the pins:** Mvc.Testing **11.0.0** targets net11.0 and needs
+  `Microsoft.Extensions.*` ≥ 11.0.0. It's the same trap as Npgsql 11 in Entry 5, so 10.0.15 is
+  pinned. MTP mode means `Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio` aren't
+  referenced.
+- **Drafted (Proposed):**
+  - `docs/adr/0009-test-strategy.md`;
+  - `docs/design/code-layout.md` (exact projects, references, signatures);
+  - `docs/plan/README.md`: ticket index, dependency graph, global constraints, review focus, and
+    traceability V-01..V-51, mapping every test the design names to exactly one owning ticket;
+  - `docs/plan/T0`–`T9`: 158 test cases, each with acceptance criteria, a Mermaid workflow, how
+    to test, and a definition of done.
+
+  The human's "T8 verification + hand-off" was split into T8 (concurrency over HTTP) and T9
+  (Phase 5 hand-off), so each stays reviewable.
+- **Builder check** (fresh subagent, given only the tickets and design docs): ten questions plus a
+  coverage cross-check. All were settled without a human decision; each fix is marked in the
+  tickets.
+  - Integration test assemblies now run one class at a time (shared DB and clock; ADR 0009 rule 3).
+    The no-leak sweep runs inside `ProblemAssert` instead of "last".
+  - T8-14 was infeasible with the seed (180 one-hour slots in 6 days): widened to 12 open days.
+  - T6-21 and T6-27 inputs changed so that only the intended stage-3 rule fails. Stage 3 lists
+    every checkable rule, so the original inputs also failed `START_IN_PAST` or
+    `OUTSIDE_OPENING_HOURS`.
+  - The key re-lookup after a rolled-back insert uses the same connection (one pool slot), as
+    data-model §5 says. The draft's "new connection" wasn't in the design.
+  - T6-18 timeouts fixed so that lock < command < HTTP still holds.
+  - T9 durability builds a new factory after the container restart (the port can change).
+  - `FakeClock` and `CapturingLoggerProvider` moved to T2, because T4 needs them.
+  - A framework-produced `415` is rewritten to the contract shape (T7 `Accepts` metadata risk).
+  - Outcome types nested to avoid name collisions; `Sql.SetLockTimeout` keeps all SQL in `Sql`.
+  - Logging: one Persistence Error entry carries the diagnostics.
+  - Coverage gaps closed:
+    - V-47: a test that `lock_timeout` bounds implicit waits (T4-23);
+    - V-48: a forced pool-timeout test (T8-15);
+    - V-29: integration tests for the technician-overlap and FK/check rows (T4-13 theory, T4-24);
+    - V-01 and V-38 split to single owners; V-49 owner moved to T9;
+    - V-46 given a test ID (T8-16); the internal-identifier list added to the no-leak check;
+    - the T7 pin check now greps for 11.x.
+- **Raised for the human at T0** (AI calls on details the contract doesn't specify): a duplicate
+  JSON property → `400 INVALID_JSON`; `null` → `REQUIRED`; the order of unknown properties within
+  their catalogue group; a 16 KB request-size limit with the framework `413`.
+- **Verification:**
+  - A scripted relative-link and anchor check over `docs/`, `AGENTS.md` and `CLAUDE.md`: 0
+    broken, apart from the template's `NNNN-title.md` placeholder, which was already there.
+  - All seed UUIDs checked against the UUID format (15 values).
+  - Test-ID uniqueness per ticket checked (no duplicates); weekdays and London DST offsets for the
+    test dates checked with `python3` and `date`.
+  - Not verified: Mermaid diagrams weren't rendered; no code was built. The transitive closure of
+    the test packages and MTP compatibility are T1 acceptance criteria.
+- Lesson: a reviewer reading the tickets cold found arithmetic and rule-interaction errors (slot
+  capacity, stage-3 "list every checkable rule") that the author missed. Acceptance examples with
+  exact expected lists need their inputs checked against every rule, not just the one under test.
+
+### Entry 11 — Phase 3: ADR 0009 accepted
+
+- **Approval (2026-11-29):** the human accepted ADR 0009 ("LGTM now. approve on ADR 0009"), after
+  the Entry 10 builder-check fixes and the renames (`Keyloop.Scheduler.*`, fingerprint tag
+  `keyloop-booking-v1`).
+- **Follow-ups applied by the AI:**
+  - ADR 0009 status set to `Accepted (2026-11-29)` and the ADR index updated;
+  - `docs/tooling.md` "Approved libraries" gets xunit.v3 4.0.3, Microsoft.AspNetCore.Mvc.Testing
+    10.0.15 and Testcontainers.PostgreSql 4.17.0, plus a change-log row.
+
+  ADR 0009 is now immutable.
+- **Not done** (each needs its own approval; still open in T0):
+  - `code-layout.md` and `api-contract.md` approval, including the four contract details raised in
+    Entry 10;
+  - confirming ADR 0008's acceptance (its file says Accepted, its index row says Proposed);
+  - the `docs/plan/` line in AGENTS.md §5;
+  - the `testing`, `dotnet-development` and `database-design` skills;
+  - the Phase 3 → Phase 4 transition.
+- **Verification:** `grep` of the ADR status line, the index row and the three `tooling.md` rows
+  after the edits: all present. No code exists, so nothing was built or run.
+
+### Entry 12 — Interview system-design one-pager
+
+- **2026-11-29 · Codex.** The human requested a one-page system design with an attached diagram. Codex composed the [Markdown source](design/system-design.md) and [printable PDF](design/system-design.pdf) from the design documents, accepted decisions, and Entries 3–4. The GenAI section traces the retry-order correction and the last-slot burst scenario to the original review.
+- **Verification.** Ran `pdfinfo docs/design/system-design.pdf` → 1 A4 page. Ran `pdftoppm -scale-to 1250 -singlefile -png docs/design/system-design.pdf /private/tmp/kl-design-proof/final` and inspected the page, including diagram labels and the footer. A local content check resolved all five Markdown links and anchors and found all 14 expected labels in the PDF. End-to-end burst latency remains a planned implementation check.
+- **ADR 0008 confirmed (2026-11-29):** asked to confirm ADR 0008 (file said Accepted, index said
+  Proposed, no logged approval), the human replied "I actually approve it". The AI read this as
+  confirming ADR 0008, the item it had asked about, and said so in its reply. Applied:
+  - status line `Accepted (2026-11-29)`, index row `Accepted`;
+  - `docs/tooling.md` gets both OpenAPI packages at 10.0.15, plus a change-log row.
+
+  Still open in T0: `code-layout.md`, `api-contract.md` (with the four contract details), the
+  AGENTS.md §5 line, the skills, and the Phase 3 → Phase 4 transition.
+
+### Entry 13 — Interview revision after reader feedback
+
+- **2026-11-29 · Codex.** The human rejected the initial summary and requested more technical depth in the design decisions. Codex rewrote the [source](design/system-design.md) and [PDF](design/system-design.pdf) around two competing bookings. The rewrite contrasts a local transaction with a reservation protocol, shows the recorded PostgreSQL 18.7 statement-visibility results, and explains cross-dealership overlap protection and retry handling.
+- **Verification.** Ran `pdfinfo docs/design/system-design.pdf` → one landscape A4 page. Ran `pdftoppm -scale-to 1350 -singlefile -png docs/design/system-design.pdf /private/tmp/kl-design-proof/revised` and inspected the rendered page. All eight source links resolved and eleven PDF text checks passed. The database observations come from the earlier design experiment. The 50-request latency test is still planned.
+
+### Entry 12 — Phase 3 complete; Phase 4 opened
+
+- **Approvals (2026-11-29):** the human first replied "already accept". The AI didn't take that as
+  approval of everything, because AGENTS.md §3 needs each approval logged. It asked which of the four
+  remaining T0 items were meant. The human selected all four: `code-layout.md`; `api-contract.md`
+  with the four details; the AGENTS.md §5 line; and the Phase 3 → Phase 4 transition.
+- **Applied:**
+  - `api-contract.md`:
+    - status `Accepted (2026-11-29)`, and the header records the four details;
+    - §1 gets a "Request size" row (16 KB, framework `413`);
+    - §2.2: `null` counts as missing, and a duplicate property is `INVALID_JSON`;
+    - §5.1: the order of `UNKNOWN_PROPERTY` entries is stated explicitly. This replaces the
+      ambiguous "unknown properties come last", which the builder check flagged in Entry 10.
+  - `code-layout.md`: status dated.
+  - T6: the four calls now cite the contract instead of "AI call". The framework-`415` rewrite is
+    the only one still open, to be confirmed in T6's report.
+  - AGENTS.md §5 tree gets `docs/plan/`.
+  - `docs/plan/README.md` status set to Approved; T0 set to Done; T1 set to Ready.
+- **T0 acceptance criteria:**
+  - AC 1–2: ADR 0008 and 0009, index and `tooling.md` (Entry 11);
+  - AC 3: both design docs dated;
+  - AC 4: AGENTS.md §5;
+  - AC 5: the Phase 3 → 4 row above;
+  - AC 6: the link check below.
+- **Not done** (proposed in T0; each needs its own approval, and none blocks T1): the `testing`,
+  `dotnet-development` and `database-design` skills, and the lock-protocol checklist in
+  `project-code-review`.
+- **Verification:** the relative-link check over `docs/`, `AGENTS.md` and `CLAUDE.md` (result in the
+  AI's reply to the human); a `grep` of the status lines. No code exists yet, so nothing was built.
+
+### Entry 14 — Phase 4: T1 solution scaffold (awaiting acceptance)
+
+- **2026-11-29 · Claude Code (subagent-driven).** The human asked to "use subagent to execute the
+  plan from T0". T0 was already Done, so execution started at T1 on branch `phase4-implementation`.
+  The human chose to stop after each ticket for acceptance (AGENTS.md §3), and approved including
+  their staged `.gitignore` line `docs/ai-collaboration.md` in T1's commit. This log stays local.
+  - A Sonnet implementer subagent built T1: commits `167d89d` and `a0f190c`.
+  - A separate Sonnet subagent ran `project-code-review` on the diff, with only the ticket, the
+    controller rulings, the global constraints and the ADRs. It was not given the implementer's report.
+- **Controller rulings on ambiguities in the ticket:**
+  - `Directory.Packages.props` pins everything except the two OpenAPI packages, which T7 adds. T1's
+    "all pins" conflicted with its own Out list and with T7's steps.
+  - PackageReferences follow the code-layout §2 table plus the test packages, so the pin check
+    covers every pin from T1 onwards.
+- **Findings:**
+  - `dotnet new sln` on SDK 10.0.201 creates `Keyloop.Scheduler.slnx`. code-layout §1 is updated.
+  - MTP trait filter, verified against Microsoft Learn and `dotnet test --help`:
+    `dotnet test --solution Keyloop.Scheduler.slnx --no-build -c Release --filter-trait "Category=Unit"`.
+    No `Microsoft.NET.Test.Sdk` is needed, so ADR 0009's assumption holds. A filter that matches
+    zero tests in a project exits 8, which is why each test project keeps a `Category=Unit` test.
+  - `GetReferencedAssemblies()` alone misses an unused Npgsql PackageReference, because the
+    compiler drops unused references. The architecture test also reads `deps.json`. Without it, AC3
+    fails (RED evidence in the report).
+- **Unplanned config added by the implementer.** The reviewer showed each one is needed by
+  removing it in a scratch copy:
+  - `nuget.config`: a second machine NuGet source triggers `NU1507`, which is an error under
+    warnings-as-errors;
+  - `CentralPackageTransitivePinningEnabled`: without it, Migrator resolved Npgsql 10.0.1;
+  - a `CA1707` suppression scoped to `tests/**.cs`, for the mandated `Method__Condition__Result`
+    test names.
+- **Review verdict:** spec compliance ✅, quality Approved; 0 blocking, 1 should-fix, 4 nits.
+  - Should-fix: code-layout §2 assumes Application can use
+    `Microsoft.Extensions.Logging.Abstractions` "from the shared framework". That is false: it is not
+    in `Microsoft.NETCore.App`, and a scratch build fails with CS0234/CS0246. **The human must decide
+    before T5:** either an approved package pin, or an ASP.NET Core FrameworkReference in Application,
+    which code-layout §2 forbids.
+  - Nits:
+    - test-only MTP resolves to 2.5.2, which NuGet marks "Legacy" (ADR 0009 expected 2.5.3);
+    - the unplanned config above was not recorded in the ticket (now logged here);
+    - a stale comment sits above the human's `.gitignore` line;
+    - an unused `FrameworkReference` to ASP.NET Core in Domain is not caught by the architecture
+      test.
+
+#### Assumptions
+- `nuget.config`, transitive pinning and the CA1707 test suppression are config, not new
+  dependencies, so they need no ADR — status: open (human to confirm)
+- MTP 2.5.2 ("Legacy") is acceptable for test-only use until a pin is approved — status: open
+
+#### Risks
+- Logging abstraction for Application is unresolved. High likelihood of blocking T5. Mitigation: the
+  human decides before T5 starts.
+- The architecture test misses an unused FrameworkReference. Low impact. Mitigation: T3 or the
+  final review can extend it.
+
+#### Verification
+- Implementer ran `./scripts/verify.sh` and `VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh` →
+  both exit 0: `0 Warning(s)`, 7/7 tests, 6 pins OK, `ALL CHECKS PASSED`. It also ran a clean
+  `git clone` of the branch at both commits → exit 0.
+- The reviewer independently ran `./scripts/verify.sh` and
+  `VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh` → exit 0, 7/7, "pins OK: 6 pinned, none drifted".
+  It ran `git archive HEAD` into a clean extract → exit 0. Scratch-copy experiments:
+  - AC2: an unused variable → CS0219, exit 1;
+  - AC3: Npgsql in Domain or Application → the architecture test fails;
+  - T1-04: `Microsoft.Extensions.Hosting` 11.0.0 → verify.sh exits 1 at step 5;
+  - T1-05: a format violation → exit 2 at step 2.
+- Not verified: integration tests, because T1 has none. Testcontainers is first exercised in T2.
+
+### Entry 15 — Phase 4: T1 accepted; outcome logging moved behind an Application port
+
+- **Approvals (2026-11-29):** the human accepted T1. They also approved the three unplanned
+  config additions (`nuget.config`, `CentralPackageTransitivePinningEnabled`, the test-scoped
+  `CA1707` suppression) and the minor items from Entry 14. Their words: "other than this point. a
+  approve".
+- **Human decision on logging** (resolves the Entry 14 should-fix): "the application dependencies
+  should have Domain and base .NET … BookingService calls an Application-owned IBookingOutcomeSink
+  with a typed record containing only the facts permitted by code layout §5. Application
+  determines the outcome and supplies the facts at the point where it knows them. An adapter in
+  Keyloop.Scheduler.Api uses the existing logging pipeline and owns the [LoggerMessage] method,
+  the log level, and the mapping to structured fields."
+- **Applied** in commit `8006011` by an Opus docs subagent, from controller rulings:
+  - names: `IBookingOutcomeSink.Record(BookingOutcomeFacts)` and `BookingOutcomeKind`, with
+    `LoggingBookingOutcomeSink` and `BookingLog` in the Api. The Api's `ValidationFailed` event
+    goes through the same sink, so there is one event path;
+  - code-layout §1, §2, §3.2, §3.4, §4 and §5 revised; the Logging.Abstractions assumption is
+    `rejected`, with the T1 evidence;
+  - T5 tests assert on a recording fake sink. T6 gains the adapter and tests T6-40 to T6-44;
+  - README V-43 is now split: T5 owns the facts, T6 owns emitting the event.
+- **AI judgement, open for the human to overrule:** no ADR was drafted. AGENTS.md §4 lists
+  observability as a cross-cutting concern. But no accepted ADR specifies where outcome logging
+  lives, no dependency is added, and the NFR-7 event contract (EventId 1000, its fields, one event
+  per request) is unchanged. Only the emitting project moves. If the human wants it, an ADR can
+  record this retroactively.
+- **Follow-up ruling:** T3, which already edits `ArchitectureTests`, adds a rule that Application
+  must not reference `Microsoft.Extensions.Logging*`. The current test doesn't forbid it.
+- **Verification:** grep of `Logging.Abstractions|BookingLog|IBookingOutcomeSink` over
+  `docs/design` and `docs/plan`: every hit agrees with the decision. Relative-link check: 5 broken,
+  all present before this change:
+  - 4 in this log, pointing to `design/system-design.md` and `.pdf`, which the human deleted;
+  - 1 placeholder in the ADR template.
+
+### Entry 16 — Phase 4: T2 schema, migrator, Compose and test fixture (awaiting acceptance)
+
+- **2026-11-29 · Claude Code (subagent-driven).** A Sonnet implementer built T2 (`7c346b5`) and
+  fixed the review findings (`5fb0152`). During T2 the human switched the session model to Sonnet
+  5.5, and the harness changed the commit trailer; `5fb0152` carries the new one.
+- **Independent review** (fresh subagent, not given the implementer's report): spec ✅, quality
+  "Needs fixes"; 0 blocking, 5 should-fix, 4 nits. It found three gaps by mutation: extra
+  `scheduler_app` write grants, a superuser `scheduler_owner`, and a removed
+  `WithTransactionPerScript()` all passed the suite.
+- **Fix round 1 and scoped re-review:** all 5 findings addressed; no new Critical or Important
+  breakage; 1 new minor.
+- **Controller rulings, for the human to confirm or overrule:**
+  - `CapturedLog` gets a `string Category`, and code-layout §3.6 is updated. The approved doc
+    contradicted itself: §4 makes tests assert on a log category that §3.6 didn't record. T4 and T6
+    need it.
+  - ADR 0009 rule 3's `[assembly: CollectionBehavior(DisableTestParallelization = true)]` is a
+    CS0619 compile error on xunit.v3 4.0.3. The code uses
+    `[assembly: Parallelization(Mode = ParallelMode.None)]`. The accepted ADR is **not** edited.
+    Only the T2 and T6 ticket text changed. The intent (integration assemblies run one test at a
+    time) is unchanged; a probe showed it, and the reviewer reproduced it.
+- **Departure from ticket text, judged correct by the reviewer:** the Compose healthcheck uses
+  `pg_isready -h localhost`. The socket form reports healthy while the init script is still running.
+- **Deferred nits:** the ticket's healthcheck text; `dotnet test <dir>` needs `--project` on this
+  SDK (T2 onwards); `libgssapi_krb5.so.2` "Error:" lines in a successful migrator run; a redundant
+  Migrator reference in `Persistence.Tests`.
+- **Deferred minor from the re-review:** `PostgresFixtureStartupTests` is tagged `Category=Unit`
+  but uses Docker when it's reachable, and it only guards the fix then.
+- **Process notes:**
+  - TDD was not strictly test-first in the first round; RED was shown afterwards in scratch copies.
+    New tests in the fix round were shown failing against their mutations.
+  - A Claude Code safety check blocked one `rm $S/*.sql` command. The implementer reports that none
+    of it ran, and used fresh scratch copies instead.
+  - The implementer wrote one temp file to `/tmp` instead of the scratchpad, then removed it.
+  - Local images `kl-coding-challenge-api` and `-migrator` remain from the implementer's Compose run.
+
+#### Assumptions
+- The two controller rulings above — status: open (human)
+- Containers may still start in unit-only mode, because lazy start would need sync-over-async with
+  the §3.6 string properties. Docker isn't required — status: open
+
+#### Risks
+- Port 8080 is held on this machine by another stack, so the committed `8080:8080` fails here while
+  it runs. It also publishes the unauthenticated API on all interfaces (the ticket's value). Low
+  likelihood, medium impact once endpoints exist. Option: bind `127.0.0.1`.
+- T2-11 to T2-13 (Compose and image checks) aren't part of `verify.sh`. T9 repeats the clean-clone
+  check.
+- The role tests don't cover memberships usable only through `SET ROLE`. Low.
+
+#### Verification
+- Re-reviewer, at `5fb0152`:
+  - `./scripts/verify.sh` → exit 0; 0 warnings; 56/56; 6 pins OK; `ALL CHECKS PASSED`.
+  - `VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh` → exit 0; 13/13. The same with image pulls
+    forced to fail → exit 0; 13/13.
+  - With pulls forced to fail, the integration tests fail loudly: 42 of 43 (T2-03 needs no database).
+  - The new tests for findings 1, 3 and 4 fail against their mutations in scratch copies.
+- First reviewer, at `7c346b5`: T2-11 and T2-13 from a clean volume under its own Compose project
+  on port 18081: migrator `Exited (0)`, API running, re-run applies nothing, zoneinfo present.
+  T2-12 grep: no hits.
+- Not verified: `docker compose up` with the unmodified port 8080; a cold-cache image build; amd64;
+  a Windows checkout. Compose wasn't re-run after the fix round, which changed nothing it builds.
+
+### Entry 17 — Tooling: GitHub CLI installed
+
+- **Request:** "install gh for PR status". Treated as the `AGENTS.md` §3 approval for a new
+  external tool.
+- **Done:** `brew install gh` (2.106.0); `docs/tooling.md` updated. The AI did not sign in, create
+  a token, push or open a PR.
+
+#### Assumptions
+- The request approves the CLI only, not a particular sign-in method or token scope — status: open
+
+#### Risks
+- The default browser sign-in asks for broader access than the one-repository token in
+  `docs/tooling.md`. Medium impact. Mitigation: use a fine-grained token, or the human accepts the
+  broader scope explicitly.
+
+#### Verification
+- Ran: `gh --version` → `gh version 2.106.0 (2026-11-25)`.
+- Ran: `gh auth status` → "You are not logged into any GitHub hosts", exit 1.
+- Ran: `git ls-remote --heads origin` → `main`, `main1`, `master`; no `phase4-implementation`.
+- Not verified: PR status in the Claude Code footer. It needs sign-in and an open PR.
+
+#### Correction and lesson
+- The AI suggested running the token sign-in command in the chat (`!` prefix). The command was run
+  with a token added as an argument, so the token entered the session transcript. `gh` rejected
+  the argument. The AI did not use the token and advised revoking it — revocation: not yet confirmed.
+- Lesson: run any command that handles a secret in a separate terminal, never in the AI session.
+
+### Entry 18 — GitHub CI and Claude PR review guidance
+
+- **2026-11-29 · Codex.** The human asked how to set up GitHub CI and Claude PR review. Codex
+  outlined a required job that runs the existing `scripts/verify.sh` and a separate advisory
+  review job that checks the diff against the accepted ADRs. The workflow was provided as guidance.
+- **Verification.** Parsed the example with Ruby's YAML parser and checked the PR event, verification
+  command, and Claude job's read-only contents permission. A hosted run and a PR comment still
+  need to be confirmed on GitHub.
+
+### Entry 19 — Phase 4: T6 Api (awaiting acceptance)
+
+- **2026-11-30 · Claude Code.** Implemented T6 test-first on branch `phase4-t6-api` (local commits
+  only). `scripts/verify.sh`: 523 tests, none failed or skipped.
+- **Where the plan didn't hold:** `TryParseExact` accepted offsets that aren't RFC 3339;
+  `AddPersistence` throws before `ValidateOnStart` could run; three startup-step tests needed the
+  endpoints. Details are in the T6 ticket's implementation record.
+- **AI corrections of its own work:** the first leak check was case-insensitive and rejected a
+  contract code. A mutation survived and showed that a code comment was wrong: a small body written
+  with a cancelled token still arrives, and only a large one was cut short. The AI's manual log
+  check missed that the outcome times had no zone.
+- **Independent review** (fresh subagent, `project-code-review`): approve with changes, nothing
+  blocking. Should-fix, **fixed** test-first: the JSON console wrote the outcome times as
+  `12/07/2026 09:00:00`. Five nits **deferred**, listed in the ticket.
+- **For the human to confirm:** the framework `415` rewritten to the contract shape; the Api's
+  telemetry guard (one more silent catch) and the suppressed framework exception log; JSON console
+  logging; a `500` for a booking that outlives its request timeout.
+
+### Entry 20 — API smoke tests with Postman and Newman (ADR 0010)
+
+- **2026-11-30 · Claude Code.** The human asked for API test scripts to run with Postman against
+  `docker compose`. The repo had none. The human chose Postman plus Newman and approved the plan.
+  ADR 0010 was drafted as `Proposed`; the AI then ran `npm audit` (148 packages, 19
+  vulnerabilities, 1 critical), reported it, and the human accepted ("execute the plan").
+- **Delivered** on branch `postman-api-smoke-tests` (local commits only): a collection in
+  `tests/api/postman/`, `scripts/api-smoke.sh`, `tests/api/README.md`.
+- **Where the plan didn't hold:** the planned AC-6 variant would also have reported
+  `VEHICLE_ALREADY_BOOKED`, so a three-booking arrangement replaced it. The planned date range
+  made collisions between reruns too likely, so it was widened.
+- **Independent review** (fresh subagent, `project-code-review`): approve with changes, nothing
+  blocking. **Fixed**, each shown failing on the reviewed commit first: the AC-7 response check
+  counted requests that got no response; burst replies weren't checked in full; folder reruns and
+  AC-12 could use variables kept from an earlier run; a trailing slash or a bad wait value broke
+  the script. Also fixed: the AC-13 difference is now stated, one request was renamed, and the
+  untested Postman app steps are marked as untested.
+- **AI correction of its own work:** the AI said the run passed again after it stopped and
+  restored the stack. Its output had no result line, and the run had not passed.
+- **Found in product code, not fixed:** if the API starts while the database is unreachable, it
+  logs `Hosting failed to start` and an unhandled exception, but the process stays running at
+  about 100% CPU. `docker compose up -d` didn't recover it; `docker compose restart api` did.
+  Reproduced once by the AI; the cause wasn't investigated.
+- **For the human:** ADR 0010 rule 5 says no Postman account or cloud sync is needed. That isn't
+  verified, and the reviewer found Postman material suggesting sign-in may be required. The
+  accepted ADR was not rewritten.
+
+### Entry 21 — Investigation: the API container hangs on a startup failure (corrects Entry 20)
+
+- **2026-11-30 · Claude Code.** The human asked for the hang in Entry 20 to be investigated. No
+  repository code was changed.
+- **Correction:** Entry 20 calls it a product code problem, and the AI later proposed handling it
+  as a T6 bug. Neither holds. A one-line .NET program that only throws, with no code from this
+  repository, hangs the same way.
+- **Cause, as far as shown:** when a .NET 10.0.15 process is process 1 in its Linux container
+  (linux/arm64, Ubuntu 24.04, Docker Desktop), an unhandled exception doesn't end the process.
+  The same images exit with code 134 under `--init`. The stuck process catches `SIGTRAP` but not
+  `SIGABRT`. [dotnet/runtime issue 118049](https://github.com/dotnet/runtime/issues/118049),
+  read through a web-fetch subagent, describes the likely loop; the AI didn't trace it.
+- **Scope:** any unhandled exception in a process-1 .NET container. Two API startup failures
+  were reproduced. The migrator exited properly in the two failures tried, because it handles
+  them itself.
+- **Fix, tested but not applied:** `init: true` for the service in Compose. Through the repo's
+  Compose file, the API stayed running after 30 s; with an `init: true` override it exited 134.
+- **Not verified:** linux/amd64; which .NET release will carry a runtime fix.
+
+### Entry 22 — Compose: `init: true` so a failed startup ends the container
+
+- **2026-11-30 · Claude Code.** The human approved option 1 of the three put to them after
+  Entry 21 ("yes, apply option 1"). Branch `compose-init-fix`, local commits only.
+- **Changed:** `init: true` for the API and the migrator in `docker-compose.yml`; a new check,
+  `scripts/check-startup-exit.sh`, seen failing before the change; the hang note in
+  `tests/api/README.md`. The AI judged that no ADR is needed; the reviewer agreed. The human can
+  overrule.
+- **Verified:** the stopped-database case now exits 134, and `docker compose up -d` recovers it;
+  a clean-volume start in a temporary project passed the smoke tests; `scripts/verify.sh`: 523
+  tests, none failed.
+- **Independent review** (fresh subagent, `project-code-review`): approve with changes, nothing
+  blocking. **Fixed**, shown failing first: the AI's comment that the migrator couldn't be made to
+  crash was false, so that path was untested; a failing `docker inspect` could give a pass. Also
+  updated: the init check for both services, two comments and an outdated hint in
+  `api-smoke.sh`. The fixes weren't reviewed again.
+  The orphan-container warning on a passing run is gone too: each probe is removed as soon as it
+  has been checked, and the last plain run showed no warning.
+- **Deferred nits:** the check doesn't test the restart policy; a failed check doesn't print the
+  probe's log.
+- **Seen, not changed:** the T2-12 password scan, run as written, matches two fake test strings
+  (`not-to-be-echoed`) in `Persistence.Tests`. T9 re-runs that scan.
+- **Not verified:** linux/amd64.
+
+### Entry 23 — T6 accepted; pull request; branch merge
+
+- **2026-11-30 · Claude Code.** The human: "yes accept t6. let's create a pr on fit" (read as
+  "on it"); "no do not commit it" (this log); "settle t6 first then merge compose-init-fix into
+  postman-api-smoke-tests".
+- **Done:** T6 ticket marked accepted (`6261ea1`); `scripts/verify.sh` on that commit: 523 tests,
+  none failed. Pushed `phase4-t6-api` and opened
+  [PR #9](https://github.com/ntt995/keyloop-unified-service-scheduler/pull/9). Then fast-forwarded
+  `postman-api-smoke-tests` to `compose-init-fix`, locally; not pushed.
+- The four AI choices listed in Entry 19 weren't addressed one by one in the acceptance.
+
+### Entry 24 — PR #9 review follow-up: commit-after-timeout test
+
+- **2026-11-30 · Claude Code.** The CI Claude review of PR #9 approved with changes: nothing
+  tested a booking that commits after its request timed out. The earlier independent review had
+  reported nothing blocking and the AI hadn't spotted the gap. The human approved adding the test
+  ("yes").
+- **Done:** one integration test (`8b3be47`, pushed to `phase4-t6-api`) that runs the real
+  transaction only once the timeout has fired. No app code changed. It failed against three
+  deliberately broken versions (late result returned; outcome not recorded as confirmed; retry not
+  given the stored booking), then passed 8 repeated runs. `scripts/verify.sh`: 524 tests, none
+  failed.
+- **Not addressed:** that review's three nits.
+- **Second CI review (on `8b3be47`):** approve with changes, nothing blocking. Its should-fix, that
+  the new test would probably pass without the late-result guard, was reasoning only and is
+  **wrong**: with the guard removed from the pushed commit, the test failed 5 of 5 runs
+  (`Expected 500, got 201`), and it passed with the guard restored. Its nit is real and open: an
+  empty `Idempotency-Key` gives `INVALID_IDEMPOTENCY_KEY`, a missing one `REQUIRED`; the contract
+  doesn't say which an empty value gets.
+
+### Entry 25 — Postman smoke tests: pull request and CI review follow-up
+
+- **2026-11-30 · Claude Code.** The human: "check again the branch that we build the postman
+  automation and submit a pr".
+- **Done:** `postman-api-smoke-tests` was based on the T6 branch before its squash merge, so its
+  five commits were rebased onto `main` (`0e695ea`), without conflicts. The old tip is kept locally
+  as `postman-backup-pre-rebase`. Pushed and opened
+  [PR #10](https://github.com/ntt995/keyloop-unified-service-scheduler/pull/10).
+- **Verified on the rebased branch:** `api-smoke.sh` against a fresh Compose project on port 18080:
+  exit 0, 101 assertions, 0 failed (AC-7: 1 × 201, 49 × 409); a rerun on the same database also
+  passed. `check-startup-exit.sh`: exit 0, both services exited 134. `scripts/verify.sh`: 524
+  tests, none failed, 0 warnings.
+- **CI Claude review:** approve with changes, two should-fix findings, one nit. The AI checked both
+  should-fixes and found them accurate: the startup-exit check runs in neither `verify.sh` nor
+  CI, and the ADR 0010 follow-up to log the decision wasn't in the committed log. The AI
+  recommended a CI job for the first and keeping the log uncommitted until hand-off for the
+  second. The human answered "B", which the AI read as option B for both:
+  - T9 now records the startup-exit check as a manual hand-off check (AC 9, T9-08).
+  - This log, Entries 6 to 25, is committed in PR #10. That changes the "do not commit it" answer
+    in Entry 23.
+- **Not addressed:** the nit, a random-date helper copied seven times in the collection.
