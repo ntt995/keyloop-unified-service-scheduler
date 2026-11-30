@@ -95,9 +95,15 @@ flowchart TD
    - no cancellation;
    - pool exhaustion behaviour (DM-1 result);
    - laptop-measured latency;
-   - appointment purge not implemented (capacity R-6).
+   - appointment purge not implemented (capacity R-6);
+   - the `init: true` startup-exit check runs by hand, not in CI (AC 9).
 8. Every assumption still `open` in the design docs has a proposed status, each backed by a test
    result. The human approves the edits to approved docs.
+9. A .NET service whose startup fails ends its container: `scripts/check-startup-exit.sh` exits 0
+   (`init: true` in `docker-compose.yml`, PR #10). This is a manual hand-off check, not part of
+   `verify.sh` or CI. It builds both images and needs Docker and a `.env`. CI runs only
+   `verify.sh`, and on 2026-11-30 the human chose a manual check over a CI job. Without it, a
+   change that drops `init: true` passes CI.
 
 ## Test cases
 
@@ -110,12 +116,13 @@ flowchart TD
 | T9-05 | Script | `scripts/clean-clone-check.sh` → prints `201` and exits 0 | AC 4, V-11 | Missing file in repo, broken Compose |
 | T9-06 | Script | `git grep` from T2-12 → no hits | AC 5, V-12 | — |
 | T9-07 | Review | A second person (or a fresh subagent) follows the README literally on a clean clone | AC 6 | README drift |
+| T9-08 | Script | `scripts/check-startup-exit.sh` → `api` and `migrator` each exit after a forced startup crash; prints `STARTUP EXIT CHECK PASSED`, exits 0. Record the platform (linux/arm64 or linux/amd64) | AC 9 | `init: true` removed or missing on a service: the crashed process stays running at full CPU |
 
 ## Steps
 
 - [ ] Write T9-01, run (pass expected; a failure is a bug against T4).
 - [ ] Write the volume fixture and T9-02 to T9-04; run with `--filter-trait "Category=Volume"`; record the plans and sizes.
-- [ ] Write `scripts/clean-clone-check.sh`; run T9-05 and T9-06.
+- [ ] Write `scripts/clean-clone-check.sh`; run T9-05, T9-06 and T9-08.
 - [ ] Write the README, `known-limitations.md`, and complete `test-results.md`.
 - [ ] Run T9-07 with a fresh subagent given only the README and a clean clone.
 - [ ] List assumption status proposals; ask the human; apply the approved ones and log them.
@@ -127,14 +134,15 @@ flowchart TD
 ./scripts/verify.sh
 dotnet test tests/Keyloop.Scheduler.Api.Tests -- --filter-trait "Category=Volume"
 ./scripts/clean-clone-check.sh
+./scripts/check-startup-exit.sh
 ```
 
 Expected: verify passes; Volume tests pass and print plans; the clean-clone script ends with
-`booking: 201` and exits 0.
+`booking: 201` and exits 0; the startup-exit check prints `STARTUP EXIT CHECK PASSED` and exits 0.
 
 ## Definition of done
 
-- [ ] AC 1–8 hold; T9-01 to T9-07 run, with results in `test-results.md`.
+- [ ] AC 1–9 hold; T9-01 to T9-08 run, with results in `test-results.md`.
 - [ ] Final `project-code-review` of the whole branch in a fresh subagent (requirements + all ADRs + design docs) → no blocking findings.
 - [ ] AGENTS.md §8 report as the closing section of `test-results.md`.
 - [ ] Human sign-off logged (AGENTS.md §3 Phase 5).
