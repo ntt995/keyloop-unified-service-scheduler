@@ -3,6 +3,7 @@ using Keyloop.Scheduler.Application;
 using Keyloop.Scheduler.Domain;
 using Keyloop.Scheduler.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Xunit;
 using static Keyloop.Scheduler.Persistence.Tests.BookingHarness;
@@ -196,6 +197,30 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
         var record = Assert.Single(_sink.Records);
         Assert.Equal(BookingOutcomeKind.Cancelled, record.Outcome);
         Assert.Equal(TimeSpan.Zero, record.LockWait);
+    }
+
+    [Fact]
+    // The whole path with broken logging: the caller still gets "busy", and it's recorded as such.
+    public async Task Create__LockTimeoutWhilePersistenceLoggingThrows__BusyAndRecordedAsBusy()
+    {
+        using var error = new CapturedStandardError();
+        await using var provider = new ServiceCollection()
+            .AddLogging(logging => logging.AddProvider(new ThrowingLoggerProvider()))
+            .AddPersistence(new PersistenceOptions { ConnectionString = App, LockTimeoutMs = 500 })
+            .AddSingleton<IBookingOutcomeSink>(_sink)
+            .AddSingleton<TimeProvider>(new FakeClock(Nine.AddHours(-3)))
+            .AddSingleton<BookingService>()
+            .BuildServiceProvider();
+        await using var holder = await HeldTransaction.BeginAsync(Owner);
+        await holder.LockDealershipAsync(SeedIds.D1);
+
+        var outcome = await provider.GetRequiredService<BookingService>()
+            .CreateAsync(Command(), Cancellation, CancellationToken.None);
+
+        Assert.IsType<BookingOutcome.Busy>(outcome);
+        var record = Assert.Single(_sink.Records);
+        Assert.Equal(BookingOutcomeKind.Busy, record.Outcome);
+        Assert.True(record.LockWait > TimeSpan.Zero);
     }
 
     [Theory]

@@ -24,6 +24,10 @@
   - A client disconnect is recorded as outcome `Cancelled`, not `Error`. A booking transaction that
     throws still reports its lock wait, and an unknown wait is `null`, not zero. A failing outcome
     sink doesn't change the booking's result (§3.2, §4, §5).
+  - Telemetry never changes a booking's outcome, in Persistence as well as in Application: a
+    failing log call doesn't either (§4).
+  - Implementation-level design changes like these are recorded here without an ADR, as long as
+    they contradict no accepted ADR and change no architectural semantics.
 - **Revised 2026-11-30 by human decision** (T4): `AddPersistence` takes a `PersistenceOptions`,
   not an `IConfiguration`. Npgsql and Dapper don't bring the configuration or options types, and the
   alternatives were a new package or a Persistence reference to ASP.NET Core. `AddPersistence` checks
@@ -229,8 +233,15 @@ recording `IBookingOutcomeSink` (Application.Tests).
     The Api adapter writes that event at Error level. The exception object is not part of it.
   - The Api exception handler logs the exception once, with the trace ID, and writes
     `500 INTERNAL_ERROR` through `ProblemWriter`.
-  - Nothing else catches exceptions (AGENTS.md §6: no silent swallowing), apart from the two
-    Application cases below.
+  - Nothing else catches exceptions (AGENTS.md §6: no silent swallowing), apart from the cases
+    below.
+- **Telemetry never changes a booking's outcome** (human decision 2026-11-30), in Application and
+  in Persistence. The next two bullets say how.
+- **A failing Persistence log call:** every one goes through `BookingTransactionLog`, which catches
+  what the logger throws and writes the log method, the dealership ID and the failure to standard
+  error. The result, or the exception being thrown, is unchanged, so a lock timeout stays `Busy`
+  and a failed rollback's log never replaces the original error (ADR 0007 rules 2b and 4). The log
+  entry is lost.
 - **Client disconnect:** if `clientAborted` is cancelled and an `OperationCanceledException` ends the
   call before the transaction starts, Application records `Cancelled` instead of `Error` and
   rethrows. The Api's request timeout cancels the request's token but not `clientAborted`, so it
@@ -238,10 +249,11 @@ recording `IBookingOutcomeSink` (Application.Tests).
   also disconnects while a timed-out read is still unwinding, it's recorded as `Cancelled`.
 - **A failing outcome sink:** `BookingService` catches what `Record` throws and writes it to standard
   error, which doesn't depend on the logging pipeline. The booking's result, or its own exception,
-  is unchanged. The outcome event is lost. If that fallback fails too (formatting the exception, or
-  writing to standard error), it's ignored without a report: the one exception to the AGENTS.md §6
-  rule against silent swallowing, because throwing would change the result. The Api guards its own
-  `ValidationFailed` call the same way (T6).
+  is unchanged. The outcome event is lost. The Api guards its own `ValidationFailed` call the same
+  way (T6).
+- **If the standard-error fallback fails too** (formatting the exception, or writing it), in either
+  layer, it's ignored without a report. These two catches are the only exceptions to the AGENTS.md
+  §6 rule against silent swallowing, because throwing would change the outcome.
 - **Lock wait of a failed transaction:** Application catches the transaction's exception only to read
   `FailedTransactionLockWait`, then rethrows it unchanged.
 

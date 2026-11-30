@@ -98,8 +98,7 @@ row names the Persistence integration tests that do. "Service" means
 T4 didn't attach the lock wait (I-G), so the integration added it. One outer `try`/`catch` in
 `BookingTransaction.ExecuteAsync` attaches it to whatever the method throws. A `finally` right
 after statement 6 stops the stopwatch before any `catch` or rollback runs. The transaction is
-still one method (ADR 0007 rule 5). No test triggers `UnexpectedInsertConflictException` against
-the database; it leaves through the same outer `catch`.
+still one method (ADR 0007 rule 5).
 
 I-H doesn't cover opening a connection. In a review probe (2026-11-30), cancelling while Npgsql
 connected to a server that never answered threw `NpgsqlException` after the connect timeout. That
@@ -129,9 +128,13 @@ is recorded as `Error`, which fits AC 8: it's a real failure.
 - [x] If T4 still uses `AssemblyMarker`, which T5 removed, point it at `BookingService`. It doesn't.
 - [x] Run the full `scripts/verify.sh`, with Docker and without `VERIFY_SKIP_INTEGRATION`: exit 0,
       no skipped tests.
-- [ ] Human decision: does "telemetry can't change the result" cover Persistence's own log calls?
-      In a T5 review probe on `9b783ba` (2026-11-30), an `ILogger` that throws turned a lock
-      timeout from `Busy` into an `AggregateException`.
+- [x] Human decision: does "telemetry can't change the result" cover Persistence's own log calls?
+      **Yes** (2026-11-30). Before the fix, an `ILogger` that throws turned a lock timeout from
+      `Busy` into an `AggregateException`. `BookingTransactionLog` now guards every call
+      (code-layout §4). Proved by `BookingLoggingFailureTests` (each logging path against
+      PostgreSQL), `BookingTransactionLogTests` (every log method, with and without a working
+      standard error) and the service test for `Busy` with broken logging. This also adds the
+      database test for `UnexpectedInsertConflictException`.
 - [x] Run `project-code-review` on the integration changes: no blocking findings. The first pass
       found one (two untested stopwatch stops). The re-review of `144fa44` found none.
 - [x] Remove the warning at the top of this file.
@@ -160,6 +163,9 @@ test fail.
 | The lookup never finds a stored key | I-A |
 | No lock wait on the under-lock key check | I-E |
 | A later reference query, or the qualified-technician query, ignores the token | I-H |
+| Persistence log calls, or their standard-error fallback, not guarded | telemetry |
+| One log method bypasses the guard | telemetry |
+| A lost log record isn't reported | telemetry |
 | Appointment reads, or reference reads, ignore the token | I-H |
 
 ### Mutation checks (2026-11-30)
