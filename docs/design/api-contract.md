@@ -379,7 +379,8 @@ item 5. This contract doesn't depend on either. It adds:
   all carried `00-<32 hex>-<16 hex>-00`)
 - Bursts clear within about 1 s, so `Retry-After: 1` is sensible — status: open (relies on C-18,
   measured by the Phase 4 burst test)
-- ADR 0008 is accepted; if not, §8 falls away and the rest stands — status: open
+- ADR 0008 is accepted; if not, §8 falls away and the rest stands — status: confirmed (ADR 0008
+  accepted 2026-11-29; the §8 contract-agreement test runs from T7, `OpenApiDocumentTests`)
 
 ### Risks
 - **Clients treat `409` as "retry the same request".** Medium likelihood, low impact: the retry

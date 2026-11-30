@@ -4,6 +4,8 @@ using Keyloop.Scheduler.Api.Problems;
 using Keyloop.Scheduler.Api.Startup;
 using Keyloop.Scheduler.Application;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
 
 namespace Keyloop.Scheduler.Api.Endpoints;
 
@@ -12,12 +14,49 @@ internal static class AppointmentEndpoints
     // A valid request is about 250 bytes (contract §1).
     private const int MaxBodyBytes = 16 * 1024;
 
+    private const string IdempotencyKeyHeader = "Idempotency-Key";
+
+    // The metadata is the OpenAPI document (ADR 0008 rule 4): every status of contract §4, and
+    // every error as the one problem schema, never the framework's generic one (contract §8).
     public static IEndpointRouteBuilder MapAppointments(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/appointments", CreateAsync);
+        // The body and the key are parsed by hand, not bound, so both are declared here.
+        app.MapPost("/appointments", CreateAsync)
+            .Accepts<CreateAppointmentRequest>("application/json")
+            .AddOpenApiOperationTransformer(RequireIdempotencyKey)
+            .Produces<AppointmentResponse>(StatusCodes.Status201Created)
+            .ProducesKeyloopProblems(400, 409, 415, 422, 500, 503);
+
         // No route constraint: a malformed ID is a 400 that names it, not a 404 (contract §3.1).
-        app.MapGet("/appointments/{id}", GetAsync);
+        app.MapGet("/appointments/{id}", GetAsync)
+            .Produces<AppointmentResponse>(StatusCodes.Status200OK)
+            .ProducesKeyloopProblems(400, 404, 500);
         return app;
+    }
+
+    private static RouteHandlerBuilder ProducesKeyloopProblems(this RouteHandlerBuilder endpoint, params int[] statuses)
+    {
+        foreach (var status in statuses)
+        {
+            endpoint.Produces<KeyloopProblem>(status, ProblemWriter.ContentType);
+        }
+
+        return endpoint;
+    }
+
+    private static Task RequireIdempotencyKey(
+        OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken ct)
+    {
+        operation.Parameters ??= [];
+        operation.Parameters.Add(new OpenApiParameter
+        {
+            Name = IdempotencyKeyHeader,
+            In = ParameterLocation.Header,
+            Required = true,
+            Description = "A UUID, bare or as a quoted Structured Field string (contract §2.1).",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+        });
+        return Task.CompletedTask;
     }
 
     [RequestSizeLimit(MaxBodyBytes)]
@@ -33,7 +72,7 @@ internal static class AppointmentEndpoints
         // handler keeps the framework's 413.
         using var body = new MemoryStream();
         await ctx.Request.Body.CopyToAsync(body, ctx.RequestAborted);
-        var key = ctx.Request.Headers.TryGetValue("Idempotency-Key", out var values) ? values.ToString() : null;
+        var key = ctx.Request.Headers.TryGetValue(IdempotencyKeyHeader, out var values) ? values.ToString() : null;
 
         switch (CreateAppointmentParser.Parse(body.GetBuffer().AsSpan(0, (int)body.Length), key))
         {

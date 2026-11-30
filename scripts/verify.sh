@@ -33,8 +33,10 @@ dotnet restore "$SOLUTION"
 step "2/6 format check"
 dotnet format "$SOLUTION" --verify-no-changes --no-restore
 
-step "3/6 build (warnings are errors)"
-dotnet build "$SOLUTION" --no-restore -c Release
+step "3/6 build (warnings are errors; writes docs/api/openapi.json)"
+# No connection string: the build launches the API to write the OpenAPI document, and that launch
+# must not need a database (ADR 0008 rule 3).
+env -u Persistence__ConnectionString dotnet build "$SOLUTION" --no-restore -c Release
 
 if [[ "${VERIFY_SKIP_INTEGRATION:-0}" == "1" ]]; then
   step "4/6 tests, Category=Unit only (VERIFY_SKIP_INTEGRATION=1)"
@@ -84,7 +86,11 @@ if [[ -n "$drift" ]]; then
 fi
 echo "pins OK: $(echo "$pins" | wc -l | tr -d ' ') pinned, none drifted, no Microsoft.* 11.x"
 
-step "6/6 openapi check"
-echo "openapi check: added in T7"
+step "6/6 openapi check (ADR 0008)"
+# Step 3 regenerated the document. Any difference from git means the contract changed and the new
+# document wasn't committed. An untracked file would show no difference, so it must be tracked.
+git ls-files --error-unmatch docs/api/openapi.json >/dev/null
+git diff --exit-code docs/api/openapi.json || { echo "openapi.json is stale: commit the regenerated file"; exit 1; }
+echo "openapi.json is current"
 
 printf '\nALL CHECKS PASSED\n'
