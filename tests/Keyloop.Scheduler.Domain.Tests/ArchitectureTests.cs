@@ -34,7 +34,7 @@ public class ArchitectureTests
     public void ApplicationAssembly__ReferencesAndDeclaredDependencies__ContainNoForbiddenName()
     {
         AssertNoForbiddenReferences(
-            typeof(Application.AssemblyMarker).Assembly,
+            typeof(Application.BookingService).Assembly,
             "Npgsql",
             "Dapper",
             "Microsoft.AspNetCore",

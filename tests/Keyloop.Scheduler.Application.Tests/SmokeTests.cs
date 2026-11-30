@@ -9,6 +9,6 @@ public class SmokeTests
     // T1-03
     public void ApplicationTestProject__TestRuns__ApplicationAssemblyIsLoaded()
     {
-        Assert.Equal("Keyloop.Scheduler.Application", typeof(AssemblyMarker).Assembly.GetName().Name);
+        Assert.Equal("Keyloop.Scheduler.Application", typeof(BookingService).Assembly.GetName().Name);
     }
 }

@@ -7,6 +7,9 @@
   [`code-layout.md`](../design/code-layout.md) §3.2, §4, §5; ADR
   [0003](../adr/0003-http-json-api-with-idempotency-keys.md) Verification
 
+> **⚠ T4 integration pending.** T5 was started before T4 landed (human instruction, 2026-11-30). It's
+> tested only against fake ports. See [Integration with T4](#integration-with-t4-pending).
+
 ## Goal and why
 
 Application decides **the order** in which a booking is judged:
@@ -58,6 +61,54 @@ are in the Api (T6, code-layout §5). Application references no logging package 
 per `CreateAsync`, with exactly the code-layout §3.2 / §5 facts. `Reasons` is
 `codes.Select(ToCode).ToArray()` (contract codes, empty if none). `ServiceBayId` and
 `TechnicianId` are set only for `Confirmed` and `Replayed`.
+
+## Integration with T4 (pending)
+
+### What T5 borrows from T4
+
+All of it is in one file, `src/Keyloop.Scheduler.Application/T4PortsPlaceholder.cs`, added by its
+own commit. The types are transcribed from [`code-layout.md`](../design/code-layout.md) §3.2.
+
+| Borrowed type | Used by T5 in |
+|---|---|
+| `IAppointmentReader` | `BookingService` (replay lookup), `AppointmentQueries` |
+| `IReferenceDataReader` | `BookingService` (`LoadAsync`, `GetOpeningHoursAsync`, `LoadResourcesAsync`) |
+| `IBookingTransaction` | `BookingService` |
+| `CreateAppointmentCommand`, `AppointmentView`, `ServiceTypeRef`, `ResourceRef`, `StoredBooking` | `BookingService`, `BookingOutcome`, test fakes |
+| `ServiceTypeFacts`, `DealershipFacts`, `BookingReferenceData`, `BookingResources` | `BookingService`, test fakes |
+| `BookingTransactionRequest`, `BookingTransactionResult` | `BookingService`, test fakes |
+
+### What the compiler can't check
+
+T5's fakes **assume** the behaviour below. A matching signature doesn't prove any of it, so check
+each row against T4's code and tests.
+
+| # | T5 relies on | If it's wrong |
+|---|---|---|
+| I-A | `FindByIdempotencyKeyAsync` returns `null` for an unknown key, and `Fingerprint` is the stored `request.Fingerprint`, byte for byte | A replay is reported as `KeyReused` |
+| I-B | `LoadAsync` returns a `null` `ServiceType` or `Dealership` for an unknown ID, and doesn't throw | `500` instead of `BOOKING_REJECTED` |
+| I-C | `GetOpeningHoursAsync` returns `null` for a closed day. Otherwise the row's `IsoDayOfWeek` is the day requested | `OpeningHoursRule.IsWithin` throws `ArgumentException` |
+| I-D | `AppointmentView` times have `DateTimeKind.Utc` | Wrong `EndAtUtc` in the outcome log and the response |
+| I-E | `ExecuteAsync` returns every expected outcome as a value and throws only for unexpected failures. `LockWait` is the measured wait | Wrong `Outcome` or `LockWaitMs` in the log |
+| I-F | The inserted row's ID is `request.NewAppointmentId` | `Confirmed` returns an ID that isn't stored |
+
+### Checklist
+
+- [ ] Merge T4, then delete `T4PortsPlaceholder.cs` and keep T4's declarations. Delete it even if
+      the build passes: types declared in another namespace don't collide with it.
+- [ ] Fix any compile errors in `BookingService`, `AppointmentQueries` and
+      `Application.Tests/Fakes/`. If a signature differs from code-layout §3.2, that document wins.
+- [ ] Check I-A to I-F against T4.
+- [ ] If T4 still uses `AssemblyMarker`, which T5 removed, point it at `BookingService`.
+- [ ] Run the full `scripts/verify.sh`: exit 0.
+- [ ] Remove the warning at the top of this file.
+
+### Also open: `AddApplication`
+
+`AddApplication(IServiceCollection)` is **not implemented**. `IServiceCollection` isn't part of
+`Microsoft.NETCore.App` (a scratch build on SDK 10.0.201 fails with CS0234 and CS0246), but
+code-layout §2 gives Application no packages. T1 found the same problem with `ILogger`. This needs a
+human decision before T6 wires up the Api.
 
 ## Workflow
 

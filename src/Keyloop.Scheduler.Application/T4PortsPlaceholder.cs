@@ -4,8 +4,9 @@
 // T5 was built in parallel with T4, so these are T4's port interfaces and DTOs, declared here only
 // so T5 can compile and be tested with fake ports. They're transcribed from code-layout §3.2.
 //
-// When T4 is merged: DELETE THIS FILE and keep T4's declarations. Duplicate type names stop the
-// build, so it can't be forgotten. The integration checklist is in docs/plan/T5-application.md.
+// When T4 is merged: DELETE THIS FILE and keep T4's declarations. If T4 declares them in this
+// namespace, the duplicate names stop the build. In another namespace they wouldn't, so follow the
+// integration checklist in docs/plan/T5-application.md.
 // =================================================================================================
 
 using Keyloop.Scheduler.Domain;

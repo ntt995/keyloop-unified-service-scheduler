@@ -1,0 +1,235 @@
+using System.Reflection;
+using Keyloop.Scheduler.Application.Tests.Fakes;
+using Keyloop.Scheduler.Domain;
+using Keyloop.Scheduler.TestSupport;
+using Xunit;
+
+namespace Keyloop.Scheduler.Application.Tests;
+
+// One IBookingOutcomeSink record per booking request, with the facts of code-layout §5 (NFR-7).
+[Trait("Category", "Unit")]
+public class OutcomeRecordingTests
+{
+    private static readonly DateTime Start = TestBookings.At("2027-01-11T09:00:00Z").UtcDateTime;
+    private static readonly DateTime End = TestBookings.At("2027-01-11T10:00:00Z").UtcDateTime;
+
+    [Fact]
+    // T5-08
+    public async Task Create__TransactionThrows__RethrownUnchangedAndRecordedOnceAsError()
+    {
+        var harness = new BookingHarness();
+        var failure = new InvalidOperationException("scripted");
+        harness.Transaction.OnExecute = _ => Task.FromException<BookingTransactionResult>(failure);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.CreateAsync(TestBookings.Command()));
+
+        Assert.Same(failure, thrown);
+        Assert.Equal(BookingOutcomeKind.Error, Assert.Single(harness.Outcomes.Records).Outcome);
+    }
+
+    [Theory]
+    [InlineData("FindByKey", false)]
+    [InlineData("Load", false)]
+    [InlineData("GetOpeningHours", true)]
+    [InlineData("LoadResources", true)]
+    [InlineData("Execute", true)]
+    // AC 7: any port, with whatever facts are known by then.
+    public async Task Create__AnyPortThrows__RethrownAndRecordedOnceWithTheKnownFacts(
+        string failingCall, bool endIsKnown)
+    {
+        var harness = new BookingHarness();
+        var failure = new TimeoutException("scripted");
+        switch (failingCall)
+        {
+            case "FindByKey":
+                harness.Appointments.Failure = failure;
+                break;
+            case "Load":
+                harness.ReferenceData.LoadFailure = failure;
+                break;
+            case "GetOpeningHours":
+                harness.ReferenceData.OpeningHoursFailure = failure;
+                break;
+            case "LoadResources":
+                harness.ReferenceData.ResourcesFailure = failure;
+                break;
+            case "Execute":
+                harness.Transaction.OnExecute = _ => Task.FromException<BookingTransactionResult>(failure);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(failingCall), failingCall, message: null);
+        }
+
+        var thrown = await Assert.ThrowsAsync<TimeoutException>(() => harness.CreateAsync(TestBookings.Command()));
+
+        Assert.Same(failure, thrown);
+        Assert.Equal(failingCall, harness.Calls[^1]);
+        AssertFacts(
+            Facts(BookingOutcomeKind.Error, endIsKnown ? End : null),
+            Assert.Single(harness.Outcomes.Records));
+    }
+
+    [Fact]
+    // T5-09, RF-5: a client that goes away mid-transaction doesn't change the booking's outcome.
+    public async Task Create__RequestCancelledDuringTransaction__StillCreated()
+    {
+        var harness = new BookingHarness();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        harness.Transaction.OnExecute = async booking =>
+        {
+            await request.CancelAsync();
+
+            // The task is still running after the cancel, so awaiting it with the token would throw.
+            await Task.Yield();
+
+            return new BookingTransactionResult.Confirmed(TestBookings.ViewFor(booking), TestBookings.LockWait);
+        };
+
+        var outcome = await harness.Service.CreateAsync(TestBookings.Command(), request.Token);
+
+        Assert.True(request.IsCancellationRequested);
+        Assert.IsType<BookingOutcome.Created>(outcome);
+        Assert.Equal(BookingOutcomeKind.Confirmed, Assert.Single(harness.Outcomes.Records).Outcome);
+    }
+
+    public static TheoryData<string> Scenarios() => new(
+        "Confirmed",
+        "Replayed at the lookup",
+        "Replayed under the lock",
+        "KeyReused at the lookup",
+        "KeyReused under the lock",
+        "Rejected, interval unknown",
+        "Rejected, interval known",
+        "Unavailable",
+        "Busy",
+        "Error");
+
+    [Theory]
+    [MemberData(nameof(Scenarios))]
+    // T5-10, V-43 (Application half)
+    public async Task Create__EachOutcome__RecordsExactlyOneSetOfFacts(string scenario)
+    {
+        var harness = new BookingHarness();
+        var command = TestBookings.Command();
+        var stored = TestBookings.StoredFor(command);
+        var lockWait = TestBookings.LockWait;
+        BookingOutcomeFacts expected;
+
+        switch (scenario)
+        {
+            case "Confirmed":
+                expected = Facts(BookingOutcomeKind.Confirmed, End) with
+                {
+                    ServiceBayId = SeedIds.D1_B1,
+                    TechnicianId = SeedIds.D1_T1,
+                    LockWait = lockWait,
+                };
+                break;
+            case "Replayed at the lookup":
+                harness.Appointments.Store(command.IdempotencyKey, stored);
+                expected = Facts(BookingOutcomeKind.Replayed, End) with
+                {
+                    ServiceBayId = SeedIds.D1_B1,
+                    TechnicianId = SeedIds.D1_T1,
+                };
+                break;
+            case "Replayed under the lock":
+                Script(harness, new BookingTransactionResult.Replayed(stored.Appointment, lockWait));
+                expected = Facts(BookingOutcomeKind.Replayed, End) with
+                {
+                    ServiceBayId = SeedIds.D1_B1,
+                    TechnicianId = SeedIds.D1_T1,
+                    LockWait = lockWait,
+                };
+                break;
+            case "KeyReused at the lookup":
+                // The stored appointment is another request's, so its times aren't this one's.
+                harness.Appointments.Store(
+                    command.IdempotencyKey, TestBookings.StoredFor(command with { VehicleId = SeedIds.V2 }));
+                expected = Facts(BookingOutcomeKind.KeyReused, end: null);
+                break;
+            case "KeyReused under the lock":
+                Script(harness, new BookingTransactionResult.KeyReused(lockWait));
+                expected = Facts(BookingOutcomeKind.KeyReused, End) with { LockWait = lockWait };
+                break;
+            case "Rejected, interval unknown":
+                harness.ReferenceData.ReferenceData = TestBookings.ValidReferenceData with { ServiceType = null };
+                harness.Clock.Set(TestBookings.At("2027-01-11T09:30:00Z"));
+                expected = Facts(BookingOutcomeKind.Rejected, end: null) with
+                {
+                    Reasons = ["SERVICE_TYPE_NOT_FOUND", "START_IN_PAST"],
+                };
+                break;
+            case "Rejected, interval known":
+                harness.Clock.Set(TestBookings.At("2027-01-11T09:30:00Z"));
+                expected = Facts(BookingOutcomeKind.Rejected, End) with { Reasons = ["START_IN_PAST"] };
+                break;
+            case "Unavailable":
+                Script(harness, new BookingTransactionResult.Unavailable(
+                    [AvailabilityReason.NoBayAvailable, AvailabilityReason.VehicleAlreadyBooked], lockWait));
+                expected = Facts(BookingOutcomeKind.Unavailable, End) with
+                {
+                    Reasons = ["NO_BAY_AVAILABLE", "VEHICLE_ALREADY_BOOKED"],
+                    LockWait = lockWait,
+                };
+                break;
+            case "Busy":
+                Script(harness, new BookingTransactionResult.Busy(lockWait));
+                expected = Facts(BookingOutcomeKind.Busy, End) with { LockWait = lockWait };
+                break;
+            case "Error":
+                harness.Transaction.OnExecute =
+                    _ => Task.FromException<BookingTransactionResult>(new InvalidOperationException("scripted"));
+                expected = Facts(BookingOutcomeKind.Error, End);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(scenario), scenario, message: null);
+        }
+
+        var failure = await Record.ExceptionAsync(() => harness.CreateAsync(command));
+
+        Assert.Equal(scenario == "Error", failure is not null);
+        AssertFacts(expected, Assert.Single(harness.Outcomes.Records));
+    }
+
+    [Fact]
+    // T5-11: an allow-list, so a new member (a name, free text, an exception) fails here.
+    public void BookingOutcomeFacts__PublicMembers__AreExactlyTheListedFactsWithNoException()
+    {
+        const BindingFlags declared = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+        var properties = typeof(BookingOutcomeFacts).GetProperties(declared);
+
+        Assert.Equal(
+            [
+                "DealershipId", "EndAtUtc", "IdempotencyKey", "LockWait", "Outcome", "Reasons",
+                "ServiceBayId", "ServiceTypeId", "StartAtUtc", "TechnicianId",
+            ],
+            properties.Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Empty(typeof(BookingOutcomeFacts).GetFields(declared));
+        Assert.DoesNotContain(properties, property => typeof(Exception).IsAssignableFrom(property.PropertyType));
+    }
+
+    // The facts every record takes from the command. The default command books D1 at 09:00.
+    private static BookingOutcomeFacts Facts(BookingOutcomeKind outcome, DateTime? end) => new(
+        outcome,
+        TestBookings.Key,
+        SeedIds.D1,
+        SeedIds.OilChange,
+        Start,
+        end,
+        Reasons: [],
+        ServiceBayId: null,
+        TechnicianId: null,
+        LockWait: TimeSpan.Zero);
+
+    private static void AssertFacts(BookingOutcomeFacts expected, BookingOutcomeFacts actual)
+    {
+        // Record equality compares lists by reference, so the reasons are compared on their own.
+        Assert.Equal(expected.Reasons, actual.Reasons);
+        Assert.Equal(expected with { Reasons = actual.Reasons }, actual);
+    }
+
+    private static void Script(BookingHarness harness, BookingTransactionResult result) =>
+        harness.Transaction.OnExecute = _ => Task.FromResult(result);
+}
