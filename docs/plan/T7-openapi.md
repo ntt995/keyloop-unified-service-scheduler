@@ -1,6 +1,6 @@
 # T7 — OpenAPI document (ADR 0008)
 
-- **Status:** Implemented, awaiting review and human acceptance (2026-11-30). See
+- **Status:** Implemented and independently reviewed; awaiting human acceptance (2026-11-30). See
   [Implementation record](#implementation-record) · **Depends on:** T6 (endpoints exist); ADR 0008 accepted (T0) ·
   **Touches:** `src/Keyloop.Scheduler.Api`, `tests/Keyloop.Scheduler.Api.Tests`, `docs/api/openapi.json`,
   `scripts/verify.sh`
@@ -113,9 +113,9 @@ Expected: `["/appointments","/appointments/{id}"]`; OpenAPI tests pass; `git dif
 
 ## Definition of done
 
-- [ ] AC 1–5 hold; T7-01 to T7-09 pass.
-- [ ] `project-code-review` in a fresh subagent (diff + ADR 0008 + api-contract §4, §8) → no blocking findings.
-- [ ] AGENTS.md §8 report, including the resolved `Microsoft.OpenApi` version (ADR 0008 "not verified").
+- [x] AC 1–5 hold; T7-01 to T7-09 pass.
+- [x] `project-code-review` in a fresh subagent (diff + ADR 0008 + api-contract §4, §8) → no blocking findings.
+- [x] AGENTS.md §8 report, including the resolved `Microsoft.OpenApi` version (ADR 0008 "not verified").
 
 ## Implementation record
 
@@ -156,3 +156,16 @@ sorting; `text/plain` POST → `415 application/problem+json`.
   taken by an unrelated database. Instead the build ran in a container with no network.
 - **The `Idempotency-Key` schema is `string`, not `format: uuid`**, because the quoted Structured
   Field form (contract §2.1) isn't a bare UUID.
+
+### Independent review (fresh subagent, 2026-11-30)
+
+Approved, with no blocking or should-fix findings. The reviewer re-ran `verify.sh` (530 passed),
+the T7-07 mutation, a Development build and a container `--target build`. Nits:
+1. The `verify.sh` step 6 comment overstated it: an up-to-date build doesn't regenerate the
+   document. **Fixed:** the comment now says so, and that T7-05 catches a hand-edited file.
+2. The document leaves out facts that JSON Schema could carry but contract §8 doesn't require:
+   `Location` on `201`, `Retry-After` on `503`, `additionalProperties: false` on the request,
+   `format` on response IDs and times, the `status` enum. **Open:** a possible follow-up,
+   for the human to decide.
+3. The tag (`AppointmentEndpoints`) and title (`Keyloop.Scheduler.Api | v1`) come from code
+   names. **Open:** cosmetic, a possible follow-up.

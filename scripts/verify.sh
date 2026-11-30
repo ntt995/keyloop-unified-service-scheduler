@@ -87,8 +87,10 @@ fi
 echo "pins OK: $(echo "$pins" | wc -l | tr -d ' ') pinned, none drifted, no Microsoft.* 11.x"
 
 step "6/6 openapi check (ADR 0008)"
-# Step 3 regenerated the document. Any difference from git means the contract changed and the new
-# document wasn't committed. An untracked file would show no difference, so it must be tracked.
+# Step 3 regenerates the document whenever the API assembly changed (an up-to-date build skips it;
+# a fresh checkout, as in CI, always generates). Any difference from git means the contract changed
+# and the new document wasn't committed. A hand-edited file with unchanged code is caught by the
+# served-equals-committed test in step 4. An untracked file shows no difference, so it must be tracked.
 git ls-files --error-unmatch docs/api/openapi.json >/dev/null
 git diff --exit-code docs/api/openapi.json || { echo "openapi.json is stale: commit the regenerated file"; exit 1; }
 echo "openapi.json is current"
