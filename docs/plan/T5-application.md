@@ -1,6 +1,7 @@
 # T5 — Application: booking orchestration and outcome reporting
 
-- **Status:** Blocked on T4 · **Depends on:** T3 (rules), T4 (ports and DTOs) · **Touches:**
+- **Status:** Built against T4 placeholders; not done (T4 integration and `AddApplication` open) ·
+  **Depends on:** T3 (rules), T4 (ports and DTOs) · **Touches:**
   `src/Keyloop.Scheduler.Application`, `tests/Keyloop.Scheduler.Application.Tests`
 - **Design refs:** [`architecture.md`](../design/architecture.md) §3.1 booking order items 2–7, §3.4,
   §7; [`api-contract.md`](../design/api-contract.md) §2.3, §4 ("Cancellation in the booking path");
@@ -66,8 +67,8 @@ per `CreateAsync`, with exactly the code-layout §3.2 / §5 facts. `Reasons` is
 
 ### What T5 borrows from T4
 
-All of it is in one file, `src/Keyloop.Scheduler.Application/T4PortsPlaceholder.cs`, added by its
-own commit. The types are transcribed from [`code-layout.md`](../design/code-layout.md) §3.2.
+All of it is in one file, `src/Keyloop.Scheduler.Application/T4PortsPlaceholder.cs`. The types are
+transcribed from [`code-layout.md`](../design/code-layout.md) §3.2.
 
 | Borrowed type | Used by T5 in |
 |---|---|
@@ -99,6 +100,8 @@ each row against T4's code and tests.
 - [ ] Fix any compile errors in `BookingService`, `AppointmentQueries` and
       `Application.Tests/Fakes/`. If a signature differs from code-layout §3.2, that document wins.
 - [ ] Check I-A to I-F against T4.
+- [ ] Check that T4 didn't also declare a T5 type (`IBookingOutcomeSink`, `BookingOutcomeFacts`,
+      `BookingOutcomeKind`, `BookingOutcome`).
 - [ ] If T4 still uses `AssemblyMarker`, which T5 removed, point it at `BookingService`.
 - [ ] Run the full `scripts/verify.sh`: exit 0.
 - [ ] Remove the warning at the top of this file.
@@ -109,6 +112,27 @@ each row against T4's code and tests.
 `Microsoft.NETCore.App` (a scratch build on SDK 10.0.201 fails with CS0234 and CS0246), but
 code-layout §2 gives Application no packages. T1 found the same problem with `ILogger`. This needs a
 human decision before T6 wires up the Api.
+
+### For T6
+
+`LoggingBookingOutcomeSink` must not throw. `BookingService` calls `Record` from a `finally` block,
+so an exception from it would replace the booking's own failure.
+
+### Mutation checks (2026-11-30)
+
+Each change was applied on its own to the code, the Application tests were run, and the file was
+restored. Every one made at least one test fail.
+
+| Mutation | Failing tests include |
+|---|---|
+| Replay lookup moved after `BookingRules.Evaluate` | T5-02, T5-04 |
+| `.WaitAsync(ct)` on the transaction | T5-09 |
+| `Guid.NewGuid()` for the appointment ID | T5-13 |
+| UTC day used for opening hours | T5-06 |
+| Year-9999 guard removed | the unrepresentable-end test |
+| Recorded only on success, no `finally` | T5-08, T5-10 (Error) |
+| Extra member on `BookingOutcomeFacts` | T5-11 |
+| Logged start not converted to UTC | the non-UTC-offset test |
 
 ## Workflow
 

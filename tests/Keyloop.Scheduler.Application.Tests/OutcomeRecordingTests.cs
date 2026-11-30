@@ -76,19 +76,19 @@ public class OutcomeRecordingTests
     {
         var harness = new BookingHarness();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        harness.Transaction.OnExecute = async booking =>
-        {
-            await request.CancelAsync();
+        var transaction = new TaskCompletionSource<BookingTransactionResult>();
+        harness.Transaction.OnExecute = _ => transaction.Task;
 
-            // The task is still running after the cancel, so awaiting it with the token would throw.
-            await Task.Yield();
+        // The other fakes complete synchronously, so this returns with the transaction in flight.
+        var booking = harness.Service.CreateAsync(TestBookings.Command(), request.Token);
+        var inFlight = Assert.Single(harness.Transaction.Requests);
 
-            return new BookingTransactionResult.Confirmed(TestBookings.ViewFor(booking), TestBookings.LockWait);
-        };
+        // The transaction can't finish before the cancel, so code that awaits it with the token fails.
+        await request.CancelAsync();
+        transaction.SetResult(
+            new BookingTransactionResult.Confirmed(TestBookings.ViewFor(inFlight), TestBookings.LockWait));
+        var outcome = await booking;
 
-        var outcome = await harness.Service.CreateAsync(TestBookings.Command(), request.Token);
-
-        Assert.True(request.IsCancellationRequested);
         Assert.IsType<BookingOutcome.Created>(outcome);
         Assert.Equal(BookingOutcomeKind.Confirmed, Assert.Single(harness.Outcomes.Records).Outcome);
     }
@@ -191,6 +191,23 @@ public class OutcomeRecordingTests
 
         Assert.Equal(scenario == "Error", failure is not null);
         AssertFacts(expected, Assert.Single(harness.Outcomes.Records));
+    }
+
+    [Fact]
+    // RF-2, V-43: the recorded times are the UTC instants, not the caller's clock reading.
+    public async Task Create__StartWithNonUtcOffset__RecordsUtcTimes()
+    {
+        var harness = new BookingHarness();
+
+        await harness.CreateAsync(TestBookings.Command("2027-01-11T10:00:00+01:00"));
+
+        var facts = Assert.Single(harness.Outcomes.Records);
+        Assert.Equal(Start, facts.StartAtUtc);
+        Assert.Equal(End, facts.EndAtUtc);
+
+        // DateTime equality ignores Kind, so it's checked on its own.
+        Assert.Equal(DateTimeKind.Utc, facts.StartAtUtc?.Kind);
+        Assert.Equal(DateTimeKind.Utc, facts.EndAtUtc?.Kind);
     }
 
     [Fact]
