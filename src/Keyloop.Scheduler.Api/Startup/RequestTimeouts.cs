@@ -32,8 +32,9 @@ internal static class RequestTimeouts
 
     private static Task WriteTimeoutAsync(HttpContext ctx)
     {
-        // Here RequestAborted is still the token that has just timed out, and a response written
-        // with it would have no body.
+        // Here RequestAborted is still the token that has just timed out. A body written with a
+        // cancelled token can arrive cut short (seen with a large one; this one is small enough to
+        // survive, so no test tells the difference). Write with the client's own token.
         ctx.RequestAborted = ctx.ClientAborted();
         return UnhandledExceptionHandler.InternalError(ctx).ExecuteAsync(ctx);
     }

@@ -1,3 +1,4 @@
+using Keyloop.Scheduler.Api.Endpoints;
 using Keyloop.Scheduler.Api.Logging;
 using Keyloop.Scheduler.Api.Problems;
 using Keyloop.Scheduler.Api.Startup;
@@ -7,6 +8,10 @@ var builder = WebApplication.CreateBuilder(args);
 
 var http = builder.Configuration.GetSection("Http").Get<HttpOptions>() ?? new HttpOptions();
 builder.AddDatabase(http);
+
+// JSON with scopes: the booking event keeps its named properties, and every line of a request
+// carries its trace ID (contract §7). The default console prints neither.
+builder.Logging.AddJsonConsole(console => console.IncludeScopes = true);
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IBookingOutcomeSink, LoggingBookingOutcomeSink>();
@@ -24,6 +29,7 @@ app.UseKeyloopProblems();
 app.UseClientAbortedToken();
 app.UseRouting();
 app.UseRequestTimeouts();
+app.MapAppointments();
 
 app.Run();
 

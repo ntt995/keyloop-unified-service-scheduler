@@ -11,7 +11,7 @@ namespace Keyloop.Scheduler.Api.Tests;
 /// The real app in process, on the fixture's PostgreSQL, with a clock the test sets and logs the
 /// test can read. Change it with the <c>With…</c> methods before its first use.
 /// </summary>
-internal sealed class KeyloopApiFactory : WebApplicationFactory<Program>
+public sealed class KeyloopApiFactory : WebApplicationFactory<Program>
 {
     /// <summary>06:00 on a Monday in GMT, so London local time is UTC (docs/plan/README.md).</summary>
     public static readonly DateTimeOffset Baseline = new(2027, 1, 11, 6, 0, 0, TimeSpan.Zero);

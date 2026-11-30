@@ -3,6 +3,8 @@ using Keyloop.Scheduler.Domain;
 using Keyloop.Scheduler.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Console;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Keyloop.Scheduler.Api.Tests;
@@ -52,6 +54,20 @@ public class CompositionTests
         var failure = Assert.ThrowsAny<Exception>(() => factory.Services);
 
         Assert.Contains(nameof(IBookingOutcomeSink), failure.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    // Contract §7: every log line of a request carries its trace ID. The scope holds it, and the
+    // default console formatter prints neither scopes nor named properties.
+    public void Program__ConsoleLog__IsJsonWithScopes()
+    {
+        using var factory = NoDatabase(services => services.AddSingleton<IReferenceDataReader, UnusedPorts>());
+
+        var console = factory.Services.GetRequiredService<IOptionsMonitor<ConsoleLoggerOptions>>().CurrentValue;
+        var json = factory.Services.GetRequiredService<IOptionsMonitor<JsonConsoleFormatterOptions>>().CurrentValue;
+
+        Assert.Equal(ConsoleFormatterNames.Json, console.FormatterName);
+        Assert.True(json.IncludeScopes);
     }
 
     private static KeyloopApiFactory NoDatabase(Action<IServiceCollection> replace) =>

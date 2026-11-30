@@ -27,6 +27,7 @@ internal static partial class ProblemAssert
     };
 
     // SQL, constraint names, exception and stack-trace text, and internal identifiers (NFR-6).
+    // Matched with their case: the contract's own IDEMPOTENCY_KEY_REUSED isn't the column's name.
     private static readonly string[] Forbidden =
     [
         "SELECT", "INSERT", "_no_overlap", "_fk", "_uq", "_ck", "Exception", "Npgsql", "   at ",
@@ -68,7 +69,7 @@ internal static partial class ProblemAssert
     }
 
     public static void HasNoLeak(string body) => Assert.All(
-        Forbidden, text => Assert.DoesNotContain(text, body, StringComparison.OrdinalIgnoreCase));
+        Forbidden, text => Assert.DoesNotContain(text, body, StringComparison.Ordinal));
 
     private static async Task<JsonElement> IsAnyProblemAsync(
         CapturingLoggerProvider logs, HttpResponseMessage response, HttpStatusCode status)
