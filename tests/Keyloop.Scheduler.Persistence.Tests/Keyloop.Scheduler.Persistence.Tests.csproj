@@ -10,6 +10,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- A real service container to test AddPersistence with. It's the shared framework that comes
+         with the SDK, not a package. The src rules in code-layout section 2 don't limit tests. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Keyloop.Scheduler.Persistence\Keyloop.Scheduler.Persistence.csproj" />
     <ProjectReference Include="..\..\src\Keyloop.Scheduler.Migrator\Keyloop.Scheduler.Migrator.csproj" />
     <ProjectReference Include="..\Keyloop.Scheduler.TestSupport\Keyloop.Scheduler.TestSupport.csproj" />

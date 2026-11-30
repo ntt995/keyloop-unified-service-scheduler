@@ -1,0 +1,189 @@
+using System.Data;
+using System.Diagnostics;
+using Dapper;
+using Keyloop.Scheduler.Application;
+using Keyloop.Scheduler.Domain;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+
+namespace Keyloop.Scheduler.Persistence;
+
+/// <summary>
+/// Statements 4 to 10 of data-model §5, in one method (ADR 0007 rule 5). The order is the lock
+/// protocol of ADR 0005, and changing it, or the isolation level, breaks double-booking prevention.
+/// Nothing here takes a request's cancellation token (contract §4), and nothing is retried.
+/// </summary>
+internal sealed class BookingTransaction(
+    NpgsqlDataSource dataSource, PersistenceOptions options, ILogger<BookingTransaction> logger) : IBookingTransaction
+{
+    public async Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request)
+    {
+        var command = request.Command;
+        await using var connection = await dataSource.OpenConnectionAsync(CancellationToken.None);
+        // Statement 4. Explicit, never the server's or the driver's default (ADR 0005 rule 1).
+        await using var transaction =
+            await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, CancellationToken.None);
+
+        // Runs while statement 6 waits. If that fails, it reads as the wait so far.
+        var waiting = new Stopwatch();
+        try
+        {
+            // Statement 5, first, so that no wait in this transaction is unbounded.
+            await connection.ExecuteAsync(Sql.SetLockTimeout(options.LockTimeoutMs), transaction: transaction);
+
+            // Statement 6, on its own (ADR 0005 rule 2).
+            waiting.Start();
+            try
+            {
+                // QuerySingleAsync, not ExecuteAsync, which succeeds with no row and would let the
+                // booking go on unlocked (data-model §10.1).
+                await connection.QuerySingleAsync<int>(
+                    Sql.LockDealership, new { command.DealershipId }, transaction);
+            }
+            catch (InvalidOperationException missing)
+            {
+                // The server hasn't aborted the transaction, so this rollback is required.
+                await TryRollbackAsync(transaction, command.DealershipId, missing);
+                BookingTransactionLog.LockRowMissing(logger, command.DealershipId, missing);
+                throw new LockRowMissingException(missing);
+            }
+
+            waiting.Stop();
+            var lockWait = waiting.Elapsed;
+
+            // Statement 7. Every statement from here sees what the previous lock holder committed.
+            var stored = await AppointmentReader.FindByKeyAsync(
+                connection, transaction, command.IdempotencyKey, CancellationToken.None);
+            if (stored is not null)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                return InsertErrorMapper.ForStoredKey(stored, request.Fingerprint, lockWait);
+            }
+
+            // Statement 8.
+            var busy = await connection.QueryAsync<BusyAppointment>(
+                Sql.Overlapping,
+                new { command.DealershipId, command.VehicleId, request.Interval.StartUtc, request.Interval.EndUtc },
+                transaction);
+
+            var pick = Allocation.Pick(
+                request.Resources.Bays, request.Resources.QualifiedTechnicians, busy.AsList(), command.VehicleId);
+            if (pick is NotAvailable notAvailable)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                return new BookingTransactionResult.Unavailable(notAvailable.Reasons, lockWait);
+            }
+
+            var allocated = (Allocated)pick;
+            var appointment = new AppointmentView(
+                request.NewAppointmentId,
+                "Confirmed",
+                command.CustomerId,
+                command.VehicleId,
+                command.DealershipId,
+                new ServiceTypeRef(request.ServiceType.Id, request.ServiceType.Code, request.ServiceType.Name),
+                new ResourceRef(allocated.Bay.Id, allocated.Bay.Code),
+                new ResourceRef(allocated.Technician.Id, allocated.Technician.Code),
+                request.Interval.StartUtc,
+                request.Interval.EndUtc);
+
+            // Statement 9.
+            await connection.ExecuteAsync(
+                Sql.InsertAppointment,
+                new
+                {
+                    appointment.Id,
+                    appointment.CustomerId,
+                    appointment.VehicleId,
+                    ServiceTypeId = appointment.ServiceType.Id,
+                    appointment.DealershipId,
+                    ServiceBayId = appointment.ServiceBay.Id,
+                    TechnicianId = appointment.Technician.Id,
+                    appointment.StartAtUtc,
+                    appointment.EndAtUtc,
+                    command.IdempotencyKey,
+                    request.Fingerprint,
+                },
+                transaction);
+
+            // Statement 10. Only now is the booking confirmed (NFR-2).
+            await transaction.CommitAsync(CancellationToken.None);
+            return new BookingTransactionResult.Confirmed(appointment, lockWait);
+        }
+        catch (PostgresException error)
+        {
+            // Rolled back before anything else is done with the error (ADR 0007 rule 2b).
+            var rolledBack = await TryRollbackAsync(transaction, command.DealershipId, error);
+            var outcome = await OutcomeOfDatabaseErrorAsync(connection, request, error, rolledBack, waiting.Elapsed);
+            if (outcome is null)
+            {
+                throw;
+            }
+
+            return outcome;
+        }
+        catch (Exception error) when (error is not LockRowMissingException)
+        {
+            await TryRollbackAsync(transaction, command.DealershipId, error);
+            throw;
+        }
+    }
+
+    /// <summary>ADR 0007 rule 4, after the rollback.</summary>
+    /// <returns><c>null</c> if there is no outcome to give, and the caller rethrows the error.</returns>
+    private async Task<BookingTransactionResult?> OutcomeOfDatabaseErrorAsync(
+        NpgsqlConnection connection,
+        BookingTransactionRequest request,
+        PostgresException error,
+        bool rolledBack,
+        TimeSpan lockWait)
+    {
+        var dealershipId = request.Command.DealershipId;
+        var kind = InsertErrorMapper.Classify(error);
+        switch (kind)
+        {
+            case InsertErrorKind.LockTimeout:
+                BookingTransactionLog.LockTimedOut(logger, dealershipId, lockWait, error);
+                return new BookingTransactionResult.Busy(lockWait);
+
+            // Without a rollback the connection is broken, so there is no second lookup.
+            case InsertErrorKind.IdempotencyKeyUnique or InsertErrorKind.VehicleOverlap when rolledBack:
+                // A new statement outside the failed transaction, on the same connection, so that a
+                // request never needs a second one from the pool.
+                var stored = await AppointmentReader.FindByKeyAsync(
+                    connection, transaction: null, request.Command.IdempotencyKey, CancellationToken.None);
+                var outcome = InsertErrorMapper.MapAfterRelookup(kind, stored, request.Fingerprint, lockWait);
+                if (outcome is null)
+                {
+                    BookingTransactionLog.UnexpectedConflict(logger, dealershipId, error.ConstraintName, error);
+                    throw new UnexpectedInsertConflictException(error);
+                }
+
+                return outcome;
+
+            case InsertErrorKind.BayOrTechnicianOverlap:
+                BookingTransactionLog.LockProtocolViolated(logger, dealershipId, error.ConstraintName, error);
+                throw new LockProtocolViolationException(error);
+
+            default:
+                BookingTransactionLog.DatabaseError(
+                    logger, dealershipId, error.SqlState, error.ConstraintName, error);
+                return null;
+        }
+    }
+
+    // A failure here is logged with the original error and never replaces it (ADR 0007 rule 2b).
+    private async Task<bool> TryRollbackAsync(NpgsqlTransaction transaction, Guid dealershipId, Exception original)
+    {
+        try
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            return true;
+        }
+        catch (Exception rollbackFailure)
+        {
+            BookingTransactionLog.RollbackFailed(logger, dealershipId, new AggregateException(original, rollbackFailure));
+            return false;
+        }
+    }
+}

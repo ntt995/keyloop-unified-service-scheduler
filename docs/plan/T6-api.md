@@ -35,11 +35,12 @@ errors go through one writer so none can leak internals (NFR-6).
 ## Implementation notes
 
 - **Composition:**
-  - `AddApplication()` and `AddPersistence(config)`.
+  - `AddApplication()` and `AddPersistence(options)`. The Api binds the `Persistence` section to
+    `PersistenceOptions`; `AddPersistence` checks it and throws (code-layout §3.3, revised in T4).
   - `TimeProvider.System` as a singleton.
   - `IBookingOutcomeSink` → `LoggingBookingOutcomeSink` as a singleton. `BookingService` (T5)
     can't be resolved without it.
-  - `HttpOptions` and `PersistenceOptions` with `ValidateOnStart`, plus a validator calling
+  - `HttpOptions` with `ValidateOnStart`, plus a validator calling
     `StartupValidation.ValidateTimeouts` (lock < command < HTTP, ADR 0007 rule 2a).
   - `TimeZoneStartupCheck : IHostedService` calls `ValidateTimeZonesAsync`, which throws on the first
     zone that doesn't resolve, naming the dealership ID (data-model §9).

@@ -62,11 +62,36 @@ public static class TestData
         byte[]? requestFingerprint = null,
         DateTimeOffset? createdAt = null)
     {
+        await using var connection = new NpgsqlConnection(ownerConnectionString);
+        await connection.OpenAsync();
+        await InsertAppointmentAsync(
+            connection, id, customerId, vehicleId, serviceTypeId, dealershipId, serviceBayId, technicianId,
+            startAt, endAt, status, idempotencyKey, requestFingerprint, createdAt);
+    }
+
+    /// <summary>
+    /// The same insert on a connection the caller owns. If that connection has an open transaction,
+    /// the row stays uncommitted until the caller ends it.
+    /// </summary>
+    public static async Task InsertAppointmentAsync(
+        NpgsqlConnection connection,
+        Guid id,
+        Guid customerId,
+        Guid vehicleId,
+        Guid serviceTypeId,
+        Guid dealershipId,
+        Guid serviceBayId,
+        Guid technicianId,
+        DateTimeOffset startAt,
+        DateTimeOffset endAt,
+        string status = "Confirmed",
+        string? idempotencyKey = null,
+        byte[]? requestFingerprint = null,
+        DateTimeOffset? createdAt = null)
+    {
         var key = idempotencyKey ?? Guid.NewGuid().ToString();
         var fingerprint = requestFingerprint ?? SHA256.HashData(Encoding.UTF8.GetBytes(key));
 
-        await using var connection = new NpgsqlConnection(ownerConnectionString);
-        await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
             """
             INSERT INTO appointment
