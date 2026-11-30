@@ -68,10 +68,13 @@ catch PostgresException e:
   kind = InsertErrorMapper.Classify(e)
   LockTimeout            → log Warning; return Busy(lockWait so far)
   IdempotencyKeyUnique | VehicleOverlap
-                         → stored = FindByKey on the SAME connection, after RollbackAsync
-                           succeeded, with no transaction (one pool slot per request). If the
-                           rollback failed, the connection is broken: log both errors, rethrow
-                           the original (ADR 0007 rule 2b)
+                         → stored = FindByKey with no transaction. If RollbackAsync
+                           succeeded, on the SAME connection (one pool slot per request). If
+                           it failed, log the rollback failure and the conflict as separate
+                           entries and use a fresh connection (ADR 0007 rule 2b; revised
+                           2026-11-30 by human decision)
+                           One attempt. If the lookup throws: log it, give no outcome, and
+                           rethrow the original conflict
                            result = MapAfterRelookup(kind, stored, fingerprint, lockWait)
                            null → log Error; throw UnexpectedInsertConflictException
   BayOrTechnicianOverlap → log Error "lock protocol violated"; throw LockProtocolViolationException

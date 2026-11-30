@@ -183,7 +183,7 @@ it's marked as an interface or a static class.
 |---|---|---|
 | `PostgresFixture` | xUnit assembly fixture (`IAsyncLifetime`): `string OwnerConnectionString`, `string AppConnectionString`, `Task ResetAsync()`, `Task<IsolatedDatabase> CreateIsolatedDatabaseAsync()`; `record IsolatedDatabase(string Name, string OwnerConnectionString, string AppConnectionString) : IAsyncDisposable` (drops the database on dispose) | ADR 0009 rule 3 |
 | `FakeClock` | `sealed class FakeClock : TimeProvider`; `FakeClock(DateTimeOffset now)`; `void Set(DateTimeOffset now)`; `override DateTimeOffset GetUtcNow()`; `int UtcNowCalls` (count of `GetUtcNow` calls) | The call count lets T5 prove that a replay never reads the clock |
-| `CapturingLoggerProvider` | `IReadOnlyList<CapturedLog> Entries`; `CapturedLog(LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> State, string? TraceId, string Category)` | NFR-7 assertions |
+| `CapturingLoggerProvider` | `IReadOnlyList<CapturedLog> Entries`; `CapturedLog(LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> State, string? TraceId, string Category, Exception? Exception)` | NFR-7 assertions |
 | `SeedIds` | `static class` with the seed UUIDs (T2) | |
 | `PgActivity` | `static Task WaitForBlockedAppSessionAsync(string appConnectionString, TimeSpan timeout)`; `static Task<int> CountIdleInTransactionAsync(string appConnectionString)` | Polls `pg_stat_activity` (`usename = 'scheduler_app'`, `wait_event_type = 'Lock'`), so two-session tests coordinate on real blocking, not sleeps. It connects as `scheduler_app`: PostgreSQL hides another role's `state` and `wait_event_type`, from the owner too (observed in T4) |
 | `TestData` | `static Task<(Guid CustomerId, Guid VehicleId)> AddCustomerWithVehicleAsync(string ownerConnectionString)`; `static Task InsertAppointmentAsync(string ownerConnectionString, …)` | Arranges data as the owner. The seed is not changed |
@@ -202,6 +202,12 @@ recording `IBookingOutcomeSink` (Application.Tests).
     violation, unexpected insert conflict), it logs one Error entry with the specifics (for example
     the dealership ID) before it throws (ADR 0007 rule 2b). Tests that need "the error log naming X"
     assert on this entry, whose category is `Keyloop.Scheduler.Persistence.*`.
+  - **If the rollback fails** (ADR 0007 rule 2b; revised 2026-11-30 by human decision), that
+    failure gets its own Error entry, which names the original error. The original error still
+    decides the outcome. For a unique-key or vehicle conflict, the conflict also gets its own
+    Warning entry, and the key is looked up once on a new connection.
+  - **If the lookup after a conflict fails**, on either connection, Persistence logs an Error entry,
+    gives no outcome and throws the original conflict. Nothing is retried.
   - Application records outcome `Error` through `IBookingOutcomeSink` (NFR-7, §5) and rethrows.
     The Api adapter writes that event at Error level. The exception object is not part of it.
   - The Api exception handler logs the exception once, with the trace ID, and writes

@@ -146,12 +146,27 @@ internal sealed class BookingTransaction(
                 BookingTransactionLog.LockTimedOut(logger, dealershipId, lockWait, error);
                 return new BookingTransactionResult.Busy(lockWait);
 
-            // Without a rollback the connection is broken, so there is no second lookup.
-            case InsertErrorKind.IdempotencyKeyUnique or InsertErrorKind.VehicleOverlap when rolledBack:
-                // A new statement outside the failed transaction, on the same connection, so that a
-                // request never needs a second one from the pool.
-                var stored = await AppointmentReader.FindByKeyAsync(
-                    connection, transaction: null, request.Command.IdempotencyKey, CancellationToken.None);
+            case InsertErrorKind.IdempotencyKeyUnique or InsertErrorKind.VehicleOverlap:
+                if (!rolledBack)
+                {
+                    // The conflict's own record. The failed rollback already has one.
+                    BookingTransactionLog.ConflictAfterFailedRollback(
+                        logger, dealershipId, error.SqlState, error.ConstraintName, error);
+                }
+
+                StoredBooking? stored;
+                try
+                {
+                    stored = await LookUpKeyAgainAsync(connection, rolledBack, request.Command.IdempotencyKey);
+                }
+                catch (Exception lookupFailure)
+                {
+                    // The outcome depends on what the lookup would have found, so none is given.
+                    BookingTransactionLog.ConflictLookupFailed(
+                        logger, dealershipId, error.SqlState, error.ConstraintName, lookupFailure);
+                    return null;
+                }
+
                 var outcome = InsertErrorMapper.MapAfterRelookup(kind, stored, request.Fingerprint, lockWait);
                 if (outcome is null)
                 {
@@ -172,7 +187,26 @@ internal sealed class BookingTransaction(
         }
     }
 
-    // A failure here is logged with the original error and never replaces it (ADR 0007 rule 2b).
+    // A new statement outside the failed transaction (ADR 0007 rules 2b and 4). After a rollback
+    // it runs on the same connection, so the request needs no second one from the pool. If the
+    // rollback failed, that connection can't be trusted, so a new one is opened. Either way there
+    // is one attempt (rule 3).
+    private async Task<StoredBooking?> LookUpKeyAgainAsync(
+        NpgsqlConnection bookingConnection, bool rolledBack, string key)
+    {
+        if (rolledBack)
+        {
+            return await AppointmentReader.FindByKeyAsync(
+                bookingConnection, transaction: null, key, CancellationToken.None);
+        }
+
+        await using var freshConnection = await dataSource.OpenConnectionAsync(CancellationToken.None);
+        return await AppointmentReader.FindByKeyAsync(
+            freshConnection, transaction: null, key, CancellationToken.None);
+    }
+
+    // A failure here gets its own record, which names the error that led to the rollback. It never
+    // replaces that error (ADR 0007 rule 2b).
     private async Task<bool> TryRollbackAsync(NpgsqlTransaction transaction, Guid dealershipId, Exception original)
     {
         try
@@ -182,7 +216,14 @@ internal sealed class BookingTransaction(
         }
         catch (Exception rollbackFailure)
         {
-            BookingTransactionLog.RollbackFailed(logger, dealershipId, new AggregateException(original, rollbackFailure));
+            var databaseError = original as PostgresException;
+            BookingTransactionLog.RollbackFailed(
+                logger,
+                dealershipId,
+                original.GetType().Name,
+                databaseError?.SqlState,
+                databaseError?.ConstraintName,
+                rollbackFailure);
             return false;
         }
     }

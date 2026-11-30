@@ -36,11 +36,23 @@ internal static class BookingTransactionLog
             new EventId(2004, "BookingDatabaseError"),
             "The booking at dealership {DealershipId} failed with SQLSTATE {SqlState}, constraint {Constraint}.");
 
-    private static readonly Action<ILogger, Guid, Exception?> RollbackFailedMessage =
-        LoggerMessage.Define<Guid>(
+    private static readonly Action<ILogger, Guid, string, string?, string?, Exception?> RollbackFailedMessage =
+        LoggerMessage.Define<Guid, string, string?, string?>(
             LogLevel.Error,
             new EventId(2005, "BookingRollbackFailed"),
-            "The rollback of a failed booking at dealership {DealershipId} failed too. Both errors are attached.");
+            "The rollback of a failed booking at dealership {DealershipId} failed. The booking had failed with {OriginalError}, SQLSTATE {OriginalSqlState}, constraint {OriginalConstraint}.");
+
+    private static readonly Action<ILogger, Guid, string, string?, Exception?> ConflictAfterFailedRollbackMessage =
+        LoggerMessage.Define<Guid, string, string?>(
+            LogLevel.Warning,
+            new EventId(2006, "BookingConflictAfterFailedRollback"),
+            "The booking at dealership {DealershipId} conflicted: SQLSTATE {SqlState}, constraint {Constraint}. Its rollback had failed, so the key is looked up on a new connection.");
+
+    private static readonly Action<ILogger, Guid, string, string?, Exception?> ConflictLookupFailedMessage =
+        LoggerMessage.Define<Guid, string, string?>(
+            LogLevel.Error,
+            new EventId(2007, "BookingConflictLookupFailed"),
+            "The key lookup after a conflict at dealership {DealershipId} (SQLSTATE {SqlState}, constraint {Constraint}) failed. The outcome is unknown, so the conflict is rethrown.");
 
     public static void LockTimedOut(ILogger logger, Guid dealershipId, TimeSpan lockWait, Exception error) =>
         LockTimedOutMessage(logger, dealershipId, (long)lockWait.TotalMilliseconds, error);
@@ -58,6 +70,21 @@ internal static class BookingTransactionLog
         ILogger logger, Guid dealershipId, string sqlState, string? constraint, Exception error) =>
         DatabaseErrorMessage(logger, dealershipId, sqlState, constraint, error);
 
-    public static void RollbackFailed(ILogger logger, Guid dealershipId, Exception errors) =>
-        RollbackFailedMessage(logger, dealershipId, errors);
+    public static void RollbackFailed(
+        ILogger logger,
+        Guid dealershipId,
+        string originalError,
+        string? originalSqlState,
+        string? originalConstraint,
+        Exception rollbackFailure) =>
+        RollbackFailedMessage(
+            logger, dealershipId, originalError, originalSqlState, originalConstraint, rollbackFailure);
+
+    public static void ConflictAfterFailedRollback(
+        ILogger logger, Guid dealershipId, string sqlState, string? constraint, Exception conflict) =>
+        ConflictAfterFailedRollbackMessage(logger, dealershipId, sqlState, constraint, conflict);
+
+    public static void ConflictLookupFailed(
+        ILogger logger, Guid dealershipId, string sqlState, string? constraint, Exception lookupFailure) =>
+        ConflictLookupFailedMessage(logger, dealershipId, sqlState, constraint, lookupFailure);
 }
