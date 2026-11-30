@@ -1,6 +1,6 @@
 # T6 — Api: endpoints, parser, Problem Details, startup checks
 
-- **Status:** Implemented and independently reviewed (2026-11-30); awaiting human acceptance. See
+- **Status:** Implemented and independently reviewed; accepted by the human (2026-11-30). See
   [Implementation record](#implementation-record) ·
   **Depends on:** T5 · **Touches:** `src/Keyloop.Scheduler.Api`, `tests/Keyloop.Scheduler.Api.Tests`
 - **Open point from the T5 review (settled):** the exception handler "logs once, then writes `500`",
