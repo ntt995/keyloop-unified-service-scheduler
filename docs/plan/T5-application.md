@@ -93,7 +93,7 @@ row names the Persistence integration tests that do. "Service" means
 | I-E | `ExecuteAsync` returns every expected outcome as a value and throws only for unexpected failures. `LockWait` is the measured wait | Wrong `Outcome` or `LockWaitMs` in the log | T4-06 to T4-08, T4-12, T4-14 to T4-17 (values after a conflict), `Execute__SlowRollbackAfterALockTimeout__LockWaitLeavesTheRollbackOut`; Service: waited for the lock, and a stored key found after a lock wait |
 | I-F | The inserted row's ID is `request.NewAppointmentId` | `Confirmed` returns an ID that isn't stored | T4-06; Service: booked, retried, key reused |
 | I-G | Whatever `ExecuteAsync` throws carries `FailedTransactionLockWait` (code-layout §3.2): the measured wait once statement 6 was sent, the wait so far if statement 6 itself failed, and zero if it failed before that | `LockWaitMs` is `null` for every failed transaction | LockWaitOnFailure; T4-18, T4-24 and `Execute__RollbackAndNewConnectionBothFail__...`; Service: session ended during the lock wait |
-| I-H | A reader whose token is cancelled while its statement is blocked throws `OperationCanceledException` | A client disconnect is recorded as `Error` | Service: every read statement, blocked and cancelled, and a disconnect recorded as `Cancelled` |
+| I-H | A reader whose token is cancelled while its statement is blocked throws `OperationCanceledException` | A client disconnect is recorded as `Error` | Service: every statement of the booking and fetch reads, blocked and cancelled, and a disconnect recorded as `Cancelled` |
 
 T4 didn't attach the lock wait (I-G), so the integration added it. One outer `try`/`catch` in
 `BookingTransaction.ExecuteAsync` attaches it to whatever the method throws. A `finally` right
@@ -132,7 +132,8 @@ is recorded as `Error`, which fits AC 8: it's a real failure.
 - [ ] Human decision: does "telemetry can't change the result" cover Persistence's own log calls?
       In a T5 review probe on `9b783ba` (2026-11-30), an `ILogger` that throws turned a lock
       timeout from `Busy` into an `AggregateException`.
-- [ ] Run `project-code-review` on the integration changes: no blocking findings.
+- [x] Run `project-code-review` on the integration changes: no blocking findings. The first pass
+      found one (two untested stopwatch stops). The re-review of `144fa44` found none.
 - [x] Remove the warning at the top of this file.
 
 ### For T6

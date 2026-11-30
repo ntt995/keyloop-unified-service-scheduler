@@ -67,6 +67,8 @@ public sealed class BookingErrorMappingTests(PostgresFixture fixture) : IAsyncLi
 
         var unavailable = Assert.IsType<BookingTransactionResult.Unavailable>(result);
         Assert.Equal([AvailabilityReason.VehicleAlreadyBooked], unavailable.Reasons);
+        // An outcome decided after a conflict reports the lock wait too.
+        Assert.True(unavailable.LockWait > TimeSpan.Zero);
         await AssertNothingStoredOrLeftBehindAsync(request);
     }
 
@@ -83,6 +85,7 @@ public sealed class BookingErrorMappingTests(PostgresFixture fixture) : IAsyncLi
         var result = await holder.CommitOnceBlockedAsync(_harness.ExecuteAsync(request), App);
 
         Assert.IsType<BookingTransactionResult.KeyReused>(result);
+        Assert.True(result.LockWait > TimeSpan.Zero);
         Assert.Equal(1, await CountForKeyAsync(Owner, request.Command.IdempotencyKey));
         Assert.Equal(0, await PgActivity.CountIdleInTransactionAsync(App));
     }
@@ -100,6 +103,7 @@ public sealed class BookingErrorMappingTests(PostgresFixture fixture) : IAsyncLi
         var result = await holder.CommitOnceBlockedAsync(_harness.ExecuteAsync(request), App);
 
         var replayed = Assert.IsType<BookingTransactionResult.Replayed>(result);
+        Assert.True(replayed.LockWait > TimeSpan.Zero);
         Assert.Equal(SeedIds.D1_B2, replayed.Appointment.ServiceBay.Id);
         Assert.Equal(SeedIds.D1_T2, replayed.Appointment.Technician.Id);
         Assert.Equal(1, await CountAsync(Owner));
