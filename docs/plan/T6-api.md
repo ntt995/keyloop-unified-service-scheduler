@@ -1,11 +1,10 @@
 # T6 — Api: endpoints, parser, Problem Details, startup checks
 
-- **Status:** Not started; needs human approval. T5 and the
-  [T4/T5 integration gate](T5-application.md#integration-gate-required-after-merging-t4) are done ·
+- **Status:** Implemented and independently reviewed (2026-11-30); awaiting human acceptance. See
+  [Implementation record](#implementation-record) ·
   **Depends on:** T5 · **Touches:** `src/Keyloop.Scheduler.Api`, `tests/Keyloop.Scheduler.Api.Tests`
-- **Open point from the T5 review:** the exception handler "logs once, then writes `500`". Decide how
-  the problem response survives a logger that throws. The telemetry rule is recorded for Application
-  and Persistence (code-layout §4).
+- **Open point from the T5 review (settled):** the exception handler "logs once, then writes `500`",
+  and the problem response survives a logger that throws (code-layout §4).
 - **Design refs:** [`api-contract.md`](../design/api-contract.md) (all of it; it is the reference for
   behaviour); ADR [0003](../adr/0003-http-json-api-with-idempotency-keys.md),
   [0007](../adr/0007-data-access-dapper-dbup-migration-job.md) rule 2a;
@@ -281,13 +280,13 @@ T6-40 to T6-43 build `LoggingBookingOutcomeSink` over a `LoggerFactory` with
 
 ## Steps
 
-- [ ] **Parser:** write T6-01 to T6-10 and T6-15, run (fail), implement both parsers, run (pass). Commit `USC: T6a request parser`.
-- [ ] **Outcome log adapter:** write T6-40 to T6-43, run (fail), implement `BookingLog` and `LoggingBookingOutcomeSink`, register it, run (pass). Commit `USC: T6b outcome log adapter`.
-- [ ] **Problems:** write `ProblemCatalogue`, `KeyloopProblem` and `ProblemWriter`; the exception handler and status-code pages; T6-11 to T6-13. Commit `USC: T6c problem details`.
-- [ ] **Startup:** write T6-16 to T6-18, T6-45 and T6-46, run (fail), implement options validation, `TimeZoneStartupCheck` and request timeouts, run (pass). Commit `USC: T6d startup checks and timeouts`.
-- [ ] **Endpoints and acceptance:** write `KeyloopApiFactory`; write T6-19 to T6-39 and T6-44, run (fail), implement `AppointmentEndpoints` and the response mapping, run (pass). Commit `USC: T6e endpoints and acceptance tests`.
-- [ ] Run `scripts/verify.sh`: exit 0.
-- [ ] Settle the contract assumptions: record the observed `traceId` format (V-45) and the no-offset parse result (V-44) in the report.
+- [x] **Parser:** write T6-01 to T6-10 and T6-15, run (fail), implement both parsers, run (pass). Commit `USC: T6a request parser`.
+- [x] **Outcome log adapter:** write T6-40 to T6-43, run (fail), implement `BookingLog` and `LoggingBookingOutcomeSink`, register it, run (pass). Commit `USC: T6b outcome log adapter`.
+- [x] **Problems:** write `ProblemCatalogue`, `KeyloopProblem` and `ProblemWriter`; the exception handler and status-code pages; T6-11 to T6-13. Commit `USC: T6c problem details`.
+- [x] **Startup:** write T6-16 to T6-18, T6-45 and T6-46, run (fail), implement options validation, `TimeZoneStartupCheck` and request timeouts, run (pass). Commit `USC: T6d startup checks and timeouts`.
+- [x] **Endpoints and acceptance:** write `KeyloopApiFactory`; write T6-19 to T6-39 and T6-44, run (fail), implement `AppointmentEndpoints` and the response mapping, run (pass). Commit `USC: T6e endpoints and acceptance tests`.
+- [x] Run `scripts/verify.sh`: exit 0.
+- [x] Settle the contract assumptions: record the observed `traceId` format (V-45) and the no-offset parse result (V-44) in the report.
 
 ## How to test
 
@@ -310,6 +309,62 @@ with `INVALID_DATE_TIME`.
 
 ## Definition of done
 
-- [ ] AC 1–11 hold; T6-01 to T6-44 pass; a coverage table of contract §4 rows → test IDs pasted into the report.
-- [ ] `project-code-review` in a fresh subagent (diff + api-contract + ADR 0003/0007 + data-model §12 + code-layout §5) → no blocking findings.
-- [ ] AGENTS.md §8 report, including the remaining AI call for the human to confirm: the framework `415` rewritten to the contract shape.
+- [x] AC 1–13 hold; T6-01 to T6-46 pass; coverage table below.
+- [x] `project-code-review` in a fresh subagent (diff + api-contract + ADR 0003/0007 + data-model §12 + code-layout §5) → no blocking findings.
+- [x] AGENTS.md §8 report (given to the human with the completion report), including the remaining AI call for the human to confirm: the framework `415` rewritten to the contract shape.
+
+## Implementation record
+
+`scripts/verify.sh` on 2026-11-30: 523 tests, none failed or skipped.
+
+### Contract §4 rows → tests
+
+| Contract §4 row | Tests |
+|---|---|
+| Confirmed → `201` | T6-19, T6-20, T6-22 |
+| Replay → `201` | T6-30, T6-31 |
+| Missing or malformed field or header → `400` | T6-01 to T6-10, T6-15, T6-39, T6-44 |
+| Wrong `Content-Type` → `415` | T6-13; the routing path in `ProblemPipelineTests` |
+| Key used with a different request → `422` | T6-30 (replay lookup), T6-36 (`23505`) |
+| Unknown reference, ownership, past, opening hours → `422` | T6-21, T6-27, T6-28 |
+| No bay, no technician, vehicle booked → `409` | T6-23 to T6-26, T6-32 |
+| `23P01` vehicle, key not stored → `409` | T6-35 |
+| Lock timeout → `503` + `Retry-After: 1` | T6-34 |
+| Bug, missing lock row, timeout, unexpected → `500` | T6-14, T6-18, T6-37, T6-38; `Timeout__FiresWhileTheTransactionRuns…` |
+| Fetch: `200` / `400` / `404` | T6-29 |
+| `404` / `405` / `413` without `code` (contract §1) | T6-12; `Book__BodyOver16Kilobytes…` (real Kestrel) |
+
+"Datastore down" in the `500` row has no test of its own. The review checked it by hand with
+PostgreSQL stopped under Compose.
+
+### Where the implementation differs from this ticket
+
+- **`startAt`:** `TryParseExact` alone also accepted `+0100`, `+1:00` and a point with no digits, so
+  an RFC 3339 shape check runs first. UUIDs must be written 8-4-4-4-12, on every input.
+- **Timeouts:** checked at composition, with no `ValidateOnStart`. `AddPersistence` throws on a bad
+  lock timeout while registering, before a start-up validator could run.
+- **A booking that outlives the request timeout** is answered `500`. A retry returns what was stored.
+- **Log:** JSON console with scopes, so lines carry the trace ID. `StartAtUtc` and `EndAtUtc` are
+  text in the contract format (found in review), so T6-41 compares text.
+- **Test placement:** `KeyloopApiFactory` was written in the startup step. T6-18, T6-45 and T6-46
+  need the endpoints, so they were written in the last step.
+- **T5-23** is replaced by two composition tests: the real registrations start in Development, and a
+  missing sink stops start-up.
+
+### Contract assumptions
+
+- **V-44:** with `TZ=America/New_York`, default `System.Text.Json` binding read
+  `2027-07-11T09:00:00` as `-04:00`. The parser rejects it (T6-04).
+- **V-45:** `traceId` is `00-<32 hex>-<16 hex>-<2 hex>`, from the framework's problems and the API's.
+
+### Deferred review nits
+
+1. Restoring the client token in the timeout writer has no test that fails without it: the `500`
+   body is small enough to arrive either way.
+2. `HasJsonContentType()` also accepts `+json` types and `charset=utf-16`. The contract says
+   `application/json`. Settle it before T7 adds `Accepts<…>`.
+3. Contract §1 doesn't say that other framework refusals (such as Kestrel's `400` or `408`) keep
+   their status with no `code`.
+4. For T7: its text still mentions `ValidateOnStart`. Skipping `AddDatabase` in Development would
+   also fail ValidateOnBuild, because the Application services need the ports.
+5. T6-34 and T6-18 assert elapsed time and could fail on a loaded machine.
