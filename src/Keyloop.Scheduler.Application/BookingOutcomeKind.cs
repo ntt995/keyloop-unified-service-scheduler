@@ -11,5 +11,6 @@ public enum BookingOutcomeKind
     Rejected,
     Unavailable,
     Busy,
+    Cancelled,
     Error,
 }

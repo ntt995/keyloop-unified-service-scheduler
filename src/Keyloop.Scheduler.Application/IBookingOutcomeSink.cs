@@ -3,8 +3,8 @@ namespace Keyloop.Scheduler.Application;
 // The outcome-reporting port. Application references no logging package, so the Api implements this
 // and writes the log event (code-layout §2, §5).
 //
-// Record must not throw. BookingService calls it from a finally block, so its exception would
-// replace the booking's own failure, or turn a committed booking into an error.
+// Record is synchronous. If it throws, BookingService writes the failure to standard error and the
+// booking's result is unchanged, but the outcome event is lost.
 public interface IBookingOutcomeSink
 {
     void Record(BookingOutcomeFacts facts);

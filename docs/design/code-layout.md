@@ -16,6 +16,14 @@
   Entry 15): Application references only Domain and base .NET. It reports booking outcomes through
   the `IBookingOutcomeSink` port, and an adapter in the Api writes the log event (§2, §3.2, §3.4,
   §4, §5).
+- **Revised 2026-11-30 by human decision** (T5):
+  - There is no `AddApplication`. `IServiceCollection` isn't part of base .NET (a scratch build of
+    Application fails with CS0234 and CS0246), so the Api registers the Application services (§2,
+    §3.4). The rejected option was a `Microsoft.Extensions.DependencyInjection.Abstractions`
+    package in Application.
+  - A client disconnect is recorded as outcome `Cancelled`, not `Error`. A booking transaction that
+    throws still reports its lock wait, and an unknown wait is `null`, not zero. A failing outcome
+    sink doesn't change the booking's result (§3.2, §4, §5).
 
 This document covers Phase 3 item 5: how the four HLD components (`architecture.md` §2.2) and the
 migrator (ADR 0007) map to projects, namespaces and the interfaces between them. The Phase 4 tickets
@@ -78,6 +86,13 @@ flowchart LR
 An architecture test in `Domain.Tests` (T1) enforces the first two rows by reading
 `Assembly.GetReferencedAssemblies()`, with no extra package.
 
+**DI types.** Application has none, so the Api registers its services (§3.4). Persistence's
+`AddPersistence` uses `IServiceCollection`, and its booking transaction uses `ILogger`. Both come
+from the `Microsoft.Extensions.*.Abstractions` packages that Npgsql 10.0.4 depends on, so
+Persistence declares no package beyond its row and doesn't reference ASP.NET Core (checked on T4
+commit `339b682`, 2026-11-30). If an Npgsql upgrade dropped them, Persistence would stop compiling.
+No architecture test covers the Persistence row.
+
 **Why Persistence owns the whole booking transaction.** ADR 0005 requires the lock, the under-lock
 key check, the overlap query, the pick and the insert to run in one transaction, in a fixed order.
 ADR 0007 rule 5 requires the transaction to be "one method" in Persistence. So
@@ -123,14 +138,14 @@ it's marked as an interface or a static class.
 | `BookingTransactionResult` | `abstract record BookingTransactionResult(TimeSpan LockWait)` with **nested** sealed subtypes `BookingTransactionResult.Confirmed(AppointmentView Appointment, TimeSpan LockWait)`, `.Replayed(AppointmentView Appointment, TimeSpan LockWait)`, `.KeyReused(TimeSpan LockWait)`, `.Unavailable(IReadOnlyList<AvailabilityReason> Reasons, TimeSpan LockWait)`, `.Busy(TimeSpan LockWait)` | Every non-exceptional outcome of statements 4–10 and ADR 0007 rule 4. Nested, so the names don't collide with `BookingOutcome`'s |
 | `IAppointmentReader` (interface) | `Task<AppointmentView?> GetByIdAsync(Guid id, CancellationToken ct)`; `Task<StoredBooking?> FindByIdempotencyKeyAsync(string key, CancellationToken ct)` | Statements 1 and fetch-by-ID. Both may honour `ct` (contract §4) |
 | `IReferenceDataReader` (interface) | `Task<BookingReferenceData> LoadAsync(CreateAppointmentCommand command, CancellationToken ct)`; `Task<OpeningHours?> GetOpeningHoursAsync(Guid dealershipId, int isoDayOfWeek, CancellationToken ct)`; `Task<BookingResources> LoadResourcesAsync(Guid dealershipId, Guid serviceTypeId, CancellationToken ct)`; `Task<IReadOnlyList<DealershipFacts>> ListDealershipTimeZonesAsync(CancellationToken ct)` | Statements 2–3, plus the startup time-zone check (data-model §9) |
-| `IBookingTransaction` (interface) | `Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request)` | **No `CancellationToken` parameter, on purpose:** booking statements 4–10 must never be cancelled between `COMMIT` and the result (contract §4). Unexpected failures throw (see §4) |
+| `IBookingTransaction` (interface) | `Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request)` | **No `CancellationToken` parameter, on purpose:** booking statements 4–10 must never be cancelled between `COMMIT` and the result (contract §4). Unexpected failures throw (see §4), carrying their lock wait (`FailedTransactionLockWait`) |
+| `FailedTransactionLockWait` | `static class` with `static void Attach(Exception failure, TimeSpan lockWait)`; `static TimeSpan? Find(Exception failure)` | How a transaction that throws reports its lock wait. Uses `Exception.Data`, so the exception keeps its type. `IBookingTransaction` attaches the measured wait to what it throws once it has asked for the lock (the wait so far, if the lock statement itself failed), and zero if it fails before that. `null` from `Find` means unknown |
 | `BookingOutcome` | `abstract record BookingOutcome` with **nested** sealed subtypes `BookingOutcome.Created(AppointmentView Appointment)`, `.KeyReused()`, `.Rejected(IReadOnlyList<BookingRuleCode> Rules)`, `.Unavailable(IReadOnlyList<AvailabilityReason> Reasons)`, `.Busy()` | What the Api maps to HTTP. A replay is `Created`, because the contract makes replay identical to the original |
-| `BookingService` | `Task<BookingOutcome> CreateAsync(CreateAppointmentCommand command, CancellationToken ct)` | Booking order of `architecture.md` §3.1, items 2–7. Calls `IBookingOutcomeSink.Record` once per call (§5) |
+| `BookingService` | `Task<BookingOutcome> CreateAsync(CreateAppointmentCommand command, CancellationToken ct, CancellationToken clientAborted)` | Booking order of `architecture.md` §3.1, items 2–7. Calls `IBookingOutcomeSink.Record` once per call (§5). `ct` is the request's token, which reads honour. `clientAborted` fires only when the client disconnects. It cancels nothing and only selects outcome `Cancelled` (§5) |
 | `AppointmentQueries` | `Task<AppointmentView?> GetAsync(Guid id, CancellationToken ct)` | FR-5 |
-| `ApplicationServiceCollectionExtensions` | `static IServiceCollection AddApplication(this IServiceCollection services)` | Registers `BookingService` and `AppointmentQueries`. Called by the Api |
-| `BookingOutcomeKind` | `enum { Confirmed, Replayed, ValidationFailed, KeyReused, Rejected, Unavailable, Busy, Error }` | The §5 `Outcome` values |
-| `BookingOutcomeFacts` | `sealed record BookingOutcomeFacts(BookingOutcomeKind Outcome, string? IdempotencyKey, Guid? DealershipId, Guid? ServiceTypeId, DateTime? StartAtUtc, DateTime? EndAtUtc, IReadOnlyList<string> Reasons, Guid? ServiceBayId, Guid? TechnicianId, TimeSpan LockWait)` | Exactly the §5 facts, nothing else: no exception object, no names or personal data. `null` means unknown (a `400`, or an error before the fact was known). `Reasons` holds contract codes (`ReasonCodes.ToCode`), empty if none. `ServiceBayId`/`TechnicianId` are set only for `Confirmed`/`Replayed`. `LockWait` is zero if the lock was never requested |
-| `IBookingOutcomeSink` (interface) | `void Record(BookingOutcomeFacts facts)` | The outcome-reporting port. Implemented and registered by the Api (`LoggingBookingOutcomeSink`, §3.4) |
+| `BookingOutcomeKind` | `enum { Confirmed, Replayed, ValidationFailed, KeyReused, Rejected, Unavailable, Busy, Cancelled, Error }` | The §5 `Outcome` values |
+| `BookingOutcomeFacts` | `sealed record BookingOutcomeFacts(BookingOutcomeKind Outcome, string? IdempotencyKey, Guid? DealershipId, Guid? ServiceTypeId, DateTime? StartAtUtc, DateTime? EndAtUtc, IReadOnlyList<string> Reasons, Guid? ServiceBayId, Guid? TechnicianId, TimeSpan? LockWait)` | Exactly the §5 facts, nothing else: no exception object, no names or personal data. `null` means unknown (a `400`, or an error before the fact was known). `Reasons` holds contract codes (`ReasonCodes.ToCode`), empty if none. `ServiceBayId`/`TechnicianId` are set only for `Confirmed`/`Replayed`. `LockWait` is zero if the lock was never requested, and `null` if the transaction threw without reporting a wait |
+| `IBookingOutcomeSink` (interface) | `void Record(BookingOutcomeFacts facts)` | The outcome-reporting port, synchronous. Implemented and registered by the Api (`LoggingBookingOutcomeSink`, §3.4). If it throws, `BookingService` keeps the booking's result (§4) |
 
 ### 3.3 Persistence (`Keyloop.Scheduler.Persistence`)
 
@@ -149,7 +164,7 @@ it's marked as an interface or a static class.
 
 | Type | Signature | Notes |
 |---|---|---|
-| `Program` | top-level statements, plus `public partial class Program;` | Exposed for WebApplicationFactory (ADR 0009) |
+| `Program` | top-level statements, plus `public partial class Program;` | The composition root. Registers `BookingService` and `AppointmentQueries` as singletons: both are stateless. T5 registers them as factories, so the app starts before their ports are registered; T6 makes them plain registrations, which ASP.NET Core checks at start-up in Development. Exposed for WebApplicationFactory (ADR 0009) |
 | `HttpOptions` | `RequestTimeoutSeconds` (int, default 15) | Config section `Http` |
 | `TimeZoneStartupCheck` | `sealed class TimeZoneStartupCheck : IHostedService`; `StartAsync` calls `StartupValidation.ValidateTimeZonesAsync` | A failure stops host start-up |
 | `StartupValidation` | `static void ValidateTimeouts(PersistenceOptions p, HttpOptions h)` (throws `OptionsValidationException`); `static Task ValidateTimeZonesAsync(IReferenceDataReader reader, CancellationToken ct)` | Lock < command < HTTP (ADR 0007 rule 2a); every zone resolves (data-model §9). Skipped when the entry assembly is `GetDocument.Insider` (ADR 0008 rule 3) |
@@ -201,25 +216,36 @@ recording `IBookingOutcomeSink` (Application.Tests).
     The Api adapter writes that event at Error level. The exception object is not part of it.
   - The Api exception handler logs the exception once, with the trace ID, and writes
     `500 INTERNAL_ERROR` through `ProblemWriter`.
-  - Nothing else catches exceptions (AGENTS.md §6: no silent swallowing).
+  - Nothing else catches exceptions (AGENTS.md §6: no silent swallowing), apart from the two
+    Application cases below.
+- **Client disconnect:** if `clientAborted` is cancelled and an `OperationCanceledException` ends the
+  call before the transaction starts, Application records `Cancelled` instead of `Error` and
+  rethrows. The Api's request timeout cancels the request's token but not `clientAborted`, so it
+  stays `Error`.
+- **A failing outcome sink:** `BookingService` catches what `Record` throws and writes it to standard
+  error, which doesn't depend on the logging pipeline. The booking's result, or its own exception,
+  is unchanged. The outcome event is lost.
+- **Lock wait of a failed transaction:** Application catches the transaction's exception only to read
+  `FailedTransactionLockWait`, then rethrows it unchanged.
 
 ## 5. Booking outcome log event (NFR-7, `architecture.md` §7)
 
 One event per booking request, `EventId 1000`, `Information` level (`Error` for outcome `Error`).
+The one exception: if the sink itself fails, the event is lost and standard error says so (§4).
 Named properties:
 - `Outcome`: one of `Confirmed`, `Replayed`, `ValidationFailed`, `KeyReused`, `Rejected`,
-  `Unavailable`, `Busy`, `Error`;
+  `Unavailable`, `Busy`, `Cancelled`, `Error`;
 - `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`;
 - `Reasons`: codes joined with commas, empty if none;
 - `ServiceBayId`, `TechnicianId`: when confirmed or replayed;
-- `LockWaitMs`: 0 if the lock was never requested.
+- `LockWaitMs`: 0 if the lock was never requested; `null`, never 0, if the wait is unknown.
 
 The trace ID comes from the logging scope (`Activity.Current`), not a property. IDs only, no names.
 
 **Who writes it.** Application decides the outcome and supplies the facts; the Api emits the event.
 - `BookingService` calls `IBookingOutcomeSink.Record` once per booking request, with a
-  `BookingOutcomeFacts` (§3.2) built at the point where it knows the facts. That includes outcome
-  `Error`, recorded before it rethrows (§4).
+  `BookingOutcomeFacts` (§3.2) built at the point where it knows the facts. That includes outcomes
+  `Cancelled` and `Error`, whose exception it then lets through (§4).
 - The Api records `ValidationFailed` through the same sink, because stage 1 runs there, so there is
   one event path. For a `400` the fields that failed to parse are left empty (`null` in the facts).
 - `LoggingBookingOutcomeSink` (Api, §3.4) uses the existing logging pipeline. It owns `BookingLog`

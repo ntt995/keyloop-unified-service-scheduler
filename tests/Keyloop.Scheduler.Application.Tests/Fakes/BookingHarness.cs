@@ -30,6 +30,32 @@ internal sealed class BookingHarness
 
     public BookingService Service { get; }
 
+    // A client that stays connected. Cancellation tests call the service with their own tokens.
     public Task<BookingOutcome> CreateAsync(CreateAppointmentCommand command) =>
-        Service.CreateAsync(command, TestContext.Current.CancellationToken);
+        Service.CreateAsync(command, TestContext.Current.CancellationToken, CancellationToken.None);
+
+    // Makes one port call throw. The name is the one the call adds to Calls.
+    public void FailOn(string call, Exception failure)
+    {
+        switch (call)
+        {
+            case "FindByKey":
+                Appointments.Failure = failure;
+                break;
+            case "Load":
+                ReferenceData.LoadFailure = failure;
+                break;
+            case "GetOpeningHours":
+                ReferenceData.OpeningHoursFailure = failure;
+                break;
+            case "LoadResources":
+                ReferenceData.ResourcesFailure = failure;
+                break;
+            case "Execute":
+                Transaction.OnExecute = _ => Task.FromException<BookingTransactionResult>(failure);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(call), call, message: null);
+        }
+    }
 }

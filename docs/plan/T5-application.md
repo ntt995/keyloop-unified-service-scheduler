@@ -1,15 +1,18 @@
 # T5 — Application: booking orchestration and outcome reporting
 
-- **Status:** Built against T4 placeholders; not done (T4 integration and `AddApplication` open) ·
+- **Status:** Built against T4 placeholders; not done until the
+  [integration gate](#integration-gate-required-after-merging-t4) passes ·
   **Depends on:** T3 (rules), T4 (ports and DTOs) · **Touches:**
-  `src/Keyloop.Scheduler.Application`, `tests/Keyloop.Scheduler.Application.Tests`
+  `src/Keyloop.Scheduler.Application`, `tests/Keyloop.Scheduler.Application.Tests`,
+  `src/Keyloop.Scheduler.Api/Program.cs`, `tests/Keyloop.Scheduler.Api.Tests`
 - **Design refs:** [`architecture.md`](../design/architecture.md) §3.1 booking order items 2–7, §3.4,
   §7; [`api-contract.md`](../design/api-contract.md) §2.3, §4 ("Cancellation in the booking path");
   [`code-layout.md`](../design/code-layout.md) §3.2, §4, §5; ADR
   [0003](../adr/0003-http-json-api-with-idempotency-keys.md) Verification
 
 > **⚠ T4 integration pending.** T5 was started before T4 landed (human instruction, 2026-11-30). It's
-> tested only against fake ports. See [Integration with T4](#integration-with-t4-pending).
+> tested only against fake ports. See the
+> [integration gate](#integration-gate-required-after-merging-t4).
 
 ## Goal and why
 
@@ -28,8 +31,9 @@ proven in T4.
 
 **In:**
 - `BookingService.CreateAsync`, `AppointmentQueries.GetAsync`, the `BookingOutcome` types,
-  `IBookingOutcomeSink`, `BookingOutcomeFacts`, `BookingOutcomeKind`, and
-  `AddApplication(IServiceCollection)`.
+  `IBookingOutcomeSink`, `BookingOutcomeFacts`, `BookingOutcomeKind`, `FailedTransactionLockWait`.
+- Registering `BookingService` and `AppointmentQueries` in the Api's `Program.cs`. There is no
+  `AddApplication`: Application has no DI package (code-layout §2, revised 2026-11-30).
 - A recording `IBookingOutcomeSink` fake in `Application.Tests/Fakes/`. `FakeClock` already exists
   (T2).
 
@@ -38,7 +42,7 @@ are in the Api (T6, code-layout §5). Application references no logging package 
 
 ## Implementation notes
 
-`CreateAsync(command, ct)` follows `architecture.md` §3.1:
+`CreateAsync(command, ct, clientAborted)` follows `architecture.md` §3.1:
 1. `fingerprint = RequestFingerprint.Compute(...)`.
 2. `stored = reader.FindByIdempotencyKeyAsync(key, ct)`. If found, return `Created(stored)` when the
    fingerprints are equal (`CryptographicOperations.FixedTimeEquals` or `SequenceEqual`), otherwise
@@ -55,15 +59,24 @@ are in the Api (T6, code-layout §5). Application references no logging package 
    No token is passed; the port has none (contract §4).
 7. Map `Confirmed` / `Replayed` → `Created`, `KeyReused` → `KeyReused`, `Unavailable` →
    `Unavailable`, `Busy` → `Busy`, and record each with the result's `LockWait`.
-8. On an exception from steps 3–6: record outcome `Error` with whatever facts are known, then rethrow
-   (code-layout §4). The Api adapter chooses the Error level.
+8. On an exception from any port: record outcome `Error` with whatever facts are known, and let it
+   through unchanged (code-layout §4). The Api adapter chooses the Error level. One exception to
+   `Error`: an `OperationCanceledException` before step 6, with `clientAborted` cancelled, is
+   recorded as `Cancelled`.
+9. **Lock wait:** zero until step 6 starts. From then it's the result's `LockWait`, or, if the
+   transaction throws, `FailedTransactionLockWait.Find(exception)`: `null` if nothing was attached.
 
 **Recording an outcome** means one `IBookingOutcomeSink.Record(new BookingOutcomeFacts(...))` call
 per `CreateAsync`, with exactly the code-layout §3.2 / §5 facts. `Reasons` is
 `codes.Select(ToCode).ToArray()` (contract codes, empty if none). `ServiceBayId` and
-`TechnicianId` are set only for `Confirmed` and `Replayed`.
+`TechnicianId` are set only for `Confirmed` and `Replayed`. If `Record` throws, the failure goes to
+standard error and the caller still gets the booking's result or its own exception.
 
-## Integration with T4 (pending)
+## Integration gate (required after merging T4)
+
+**This is a gate** (human decision, 2026-11-30). Once the T4 and T5 branches are in one tree, every
+box in the [checklist](#checklist) must be ticked, with the full verification suite green, before T5
+is done or T6 starts. A clean build alone doesn't pass it.
 
 ### What T5 borrows from T4
 
@@ -92,36 +105,51 @@ each row against T4's code and tests.
 | I-D | `AppointmentView` times have `DateTimeKind.Utc` | Wrong `EndAtUtc` in the outcome log and the response |
 | I-E | `ExecuteAsync` returns every expected outcome as a value and throws only for unexpected failures. `LockWait` is the measured wait | Wrong `Outcome` or `LockWaitMs` in the log |
 | I-F | The inserted row's ID is `request.NewAppointmentId` | `Confirmed` returns an ID that isn't stored |
+| I-G | Whatever `ExecuteAsync` throws carries `FailedTransactionLockWait` (code-layout §3.2): the measured wait once statement 6 was sent, the wait so far if statement 6 itself failed, and zero if it failed before that. **T4 at `339b682` doesn't do this yet** | `LockWaitMs` is `null` for every failed transaction |
+| I-H | A reader whose token is cancelled throws `OperationCanceledException` | A client disconnect is recorded as `Error` |
+
+I-G needs a Persistence change, because only Persistence measures the wait. It covers every path
+out of `BookingTransaction.ExecuteAsync` that throws: opening the connection, beginning the
+transaction and statement 5 (zero); `LockRowMissingException`; a rethrown `PostgresException`;
+`LockProtocolViolationException`; `UnexpectedInsertConflictException`; and any other exception.
 
 ### Checklist
 
 - [ ] Merge T4, then delete `T4PortsPlaceholder.cs` and keep T4's declarations. Delete it even if
       the build passes: types declared in another namespace don't collide with it.
-- [ ] Fix any compile errors in `BookingService`, `AppointmentQueries` and
-      `Application.Tests/Fakes/`. If a signature differs from code-layout §3.2, that document wins.
-- [ ] Check I-A to I-F against T4.
+- [ ] Fix any compile errors in `BookingService`, `AppointmentQueries`,
+      `Application.Tests/Fakes/` and `Api.Tests/CompositionTests.cs`. If a signature differs from
+      code-layout §3.2, that document wins.
+- [ ] I-A: unknown key gives `null`; the stored fingerprint comes back byte for byte.
+- [ ] I-B: an unknown service type or dealership comes back as `null`.
+- [ ] I-C: a closed day gives `null`; otherwise the row is for the day requested.
+- [ ] I-D: appointment times have `DateTimeKind.Utc`.
+- [ ] I-E: expected outcomes are values, and `LockWait` is the measured wait.
+- [ ] I-F: the stored row's ID is `NewAppointmentId`.
+- [ ] I-G: add the attach calls to Persistence, test first, with an integration test that reads the
+      wait from the thrown exception, including one failure after a real lock wait.
+- [ ] I-H: an integration test cancels a reader that is blocked in the database.
+- [ ] For each of I-A to I-H, name the T4 or integration test that proves it. Reading the code
+      isn't enough.
 - [ ] Check that T4 didn't also declare a T5 type (`IBookingOutcomeSink`, `BookingOutcomeFacts`,
-      `BookingOutcomeKind`, `BookingOutcome`).
+      `BookingOutcomeKind`, `BookingOutcome`, `FailedTransactionLockWait`).
 - [ ] If T4 still uses `AssemblyMarker`, which T5 removed, point it at `BookingService`.
-- [ ] Run the full `scripts/verify.sh`: exit 0.
+- [ ] Run the full `scripts/verify.sh`, with Docker and without `VERIFY_SKIP_INTEGRATION`: exit 0,
+      no skipped tests.
+- [ ] Run `project-code-review` on the integration changes: no blocking findings.
 - [ ] Remove the warning at the top of this file.
-
-### Also open: `AddApplication`
-
-`AddApplication(IServiceCollection)` is **not implemented**. `IServiceCollection` isn't part of
-`Microsoft.NETCore.App` (a scratch build on SDK 10.0.201 fails with CS0234 and CS0246), but
-code-layout §2 gives Application no packages. T1 found the same problem with `ILogger`. This needs a
-human decision before T6 wires up the Api.
 
 ### For T6
 
-`LoggingBookingOutcomeSink` must not throw. `BookingService` calls `Record` from a `finally` block,
-so an exception from it would replace the booking's own failure.
+The matching changes are in [T6](T6-api.md): the registrations, the client-only token,
+`Cancelled` and an unknown lock wait.
 
 ### Mutation checks (2026-11-30)
 
-Each change was applied on its own to the code, the Application tests were run, and the file was
-restored. Every one made at least one test fail.
+Each change was applied on its own to the code, that project's tests (Application or Api) were run,
+and the file was restored. Every one made at least one test fail. All 20 were run again after the
+2026-11-30 changes. A first run showed that setting `LockWait` to `null` before the transaction did
+nothing, so that line was removed.
 
 | Mutation | Failing tests include |
 |---|---|
@@ -133,6 +161,17 @@ restored. Every one made at least one test fail.
 | Recorded only on success, no `finally` | T5-08, T5-10 (Error) |
 | Extra member on `BookingOutcomeFacts` | T5-11 |
 | Logged start not converted to UTC | the non-UTC-offset test |
+| A failed transaction leaves `LockWait` at zero | T5-14 (40 ms), T5-15 |
+| The attached lock wait is ignored | T5-14 |
+| An unknown lock wait is read as zero | T5-15 |
+| A disconnect recorded as `Error` | T5-16 |
+| The request token used to detect a disconnect | T5-17 (request timeout) |
+| Any failure after a disconnect recorded as `Cancelled` | T5-18 |
+| A transaction failure can be `Cancelled` | T5-19 |
+| Sink called without the guard | T5-20, T5-21 |
+| Sink failure swallowed silently | T5-20, T5-21 |
+| Plain type registrations in `Program` | T5-23 |
+| Services not registered, or registered as transient | T5-22 |
 
 ## Workflow
 
@@ -152,8 +191,12 @@ flowchart TD
   m -- KeyReused --> k2[KeyReused]
   m -- Unavailable --> u[Unavailable reasons]
   m -- Busy --> b[Busy]
-  tx -- exception --> e[record Error, rethrow]
+  tx -- exception --> e[record Error with the attached lock wait or null, rethrow]
+  ref -- client disconnected --> x[record Cancelled, rethrow]
 ```
+
+The `Cancelled` path can start at any read, including the replay lookup and the load of bays and
+technicians. Any other exception from a read is recorded as `Error`.
 
 ## Acceptance criteria
 
@@ -170,8 +213,17 @@ flowchart TD
    `Reasons` uses contract codes. `BookingOutcomeFacts` has no member other than the listed ones; no
    names or free text from the request. (V-43, NFR-7, AGENTS.md §6)
 6. The new appointment ID is a UUID version 7. (data-model §1)
-7. An exception from a port is recorded as outcome `Error` and rethrown unchanged. (AGENTS.md §6: no
-   swallowing)
+7. An exception from a port is recorded as outcome `Error`, or `Cancelled` under AC 8, and rethrown
+   unchanged. (AGENTS.md §6: no swallowing)
+8. A client disconnect that ends a read is recorded as `Cancelled`. A request timeout, any other
+   cancellation, a real failure and anything thrown by the transaction stay `Error`. (human decision
+   2026-11-30, contract §4)
+9. A transaction that throws records its attached lock wait, or `null` if there is none, never an
+   assumed zero. (NFR-7, arch §7)
+10. A sink that throws changes neither the result nor the exception the caller gets, and the failure
+    is written to standard error. (AGENTS.md §6)
+11. The Api's composition root registers `BookingService` and `AppointmentQueries` as singletons,
+    and the app still starts before the ports are registered. (code-layout §3.4)
 
 ## Test cases
 
@@ -194,6 +246,16 @@ the `FakeClock` baseline from the [shared conventions](README.md#shared-test-con
 | T5-11 | Reflection over `BookingOutcomeFacts`: its public properties are exactly {`Outcome`, `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`, `Reasons`, `ServiceBayId`, `TechnicianId`, `LockWait`}; no member is an `Exception` | AC 5 | Extra or personal fields |
 | T5-12 | `AppointmentQueries.GetAsync`: found → view; unknown → `null` | FR-5 | — |
 | T5-13 | `BookingTransactionRequest.NewAppointmentId.Version == 7` | AC 6 | `Guid.NewGuid()` used |
+| T5-14 | Theory: the transaction throws with 40 ms, or zero, attached → recorded `LockWait` is that value; same exception | AC 9 | Zero or `null` whatever was attached |
+| T5-15 | The transaction throws with nothing attached → recorded `LockWait` is `null` | AC 9 | Unknown reported as zero |
+| T5-16 | Theory over the four reads: client disconnects, the read throws `OperationCanceledException` → same exception; `Cancelled`; `LockWait` zero | AC 8 | A disconnect reported as a system error |
+| T5-17 | Theory: `OperationCanceledException` with the client still connected (request timeout, or no token cancelled) → `Error` | AC 8, contract §4 | The request token used to detect a disconnect |
+| T5-18 | Client disconnected, a read throws `TimeoutException` → `Error` | AC 8 | Any failure after a disconnect called `Cancelled` |
+| T5-19 | Client disconnected, the transaction throws `OperationCanceledException` → `Error` | AC 8 | The transaction's failure blamed on the client |
+| T5-20 | The sink throws after a confirmed booking → `Created`; standard error names the outcome, the key and the sink's failure | AC 10 | A committed booking returned as an error |
+| T5-21 | The sink throws after a transaction failure → the transaction's exception propagates | AC 10 | The sink's exception replaces it |
+| T5-22 | `Api.Tests`: `Program` with fake ports resolves both services as singletons | AC 11 | Not registered |
+| T5-23 | `Api.Tests`: `Program` starts in Development with no ports registered | AC 11 | Plain registrations fail build-time validation |
 
 ## Steps
 

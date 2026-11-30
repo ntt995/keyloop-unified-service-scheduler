@@ -11,11 +11,15 @@ public sealed class BookingService(
     TimeProvider timeProvider)
 {
     // The booking order of architecture.md §3.1, items 2 to 7. The order is the behaviour.
-    public async Task<BookingOutcome> CreateAsync(CreateAppointmentCommand command, CancellationToken ct)
+    // ct is the request's token, which a client disconnect or the Api's request timeout can cancel.
+    // clientAborted fires only for the disconnect. It cancels nothing; it only decides what's recorded.
+    public async Task<BookingOutcome> CreateAsync(
+        CreateAppointmentCommand command, CancellationToken ct, CancellationToken clientAborted)
     {
-        // The facts say Error until a decision replaces them. So the finally block records exactly
-        // once, and reports a failure without catching the exception.
+        // The facts say Error until something replaces them. So the finally block records exactly
+        // once, whichever way the call ends.
         var facts = FactsBeforeAnyDecision(command);
+        var transactionStarted = false;
         try
         {
             var fingerprint = RequestFingerprint.Compute(
@@ -79,15 +83,53 @@ public sealed class BookingService(
 
             // No token from here on: the port takes none (contract §4). With no failed rule, the
             // service type is known and the interval was computed.
-            var result = await bookingTransaction.ExecuteAsync(new BookingTransactionRequest(
-                command, references.ServiceType!, interval!.Value, fingerprint, resources, Guid.CreateVersion7()));
+            var request = new BookingTransactionRequest(
+                command, references.ServiceType!, interval!.Value, fingerprint, resources, Guid.CreateVersion7());
+
+            transactionStarted = true;
+            BookingTransactionResult result;
+            try
+            {
+                result = await bookingTransaction.ExecuteAsync(request);
+            }
+            catch (Exception failure)
+            {
+                // The lock may have been asked for, so the wait is what the failure carries, or
+                // unknown. It's never assumed to be zero.
+                facts = facts with { LockWait = FailedTransactionLockWait.Find(failure) };
+                throw;
+            }
 
             (var outcome, facts) = Decide(result, facts with { LockWait = result.LockWait });
             return outcome;
         }
+        // The client gave up during a read. The transaction takes no token, so a cancellation from
+        // inside it isn't the client's.
+        catch (OperationCanceledException) when (clientAborted.IsCancellationRequested && !transactionStarted)
+        {
+            facts = facts with { Outcome = BookingOutcomeKind.Cancelled };
+            throw;
+        }
         finally
         {
+            Report(facts);
+        }
+    }
+
+    // Reporting is telemetry, so it never changes what the caller gets: neither a committed
+    // booking's result nor the booking's own failure.
+    private void Report(BookingOutcomeFacts facts)
+    {
+        try
+        {
             outcomes.Record(facts);
+        }
+        catch (Exception sinkFailure)
+        {
+            // Not swallowed. Application has no logger (code-layout §2), and standard error doesn't
+            // depend on the logging pipeline, which may be what failed. The facts hold no personal data.
+            Console.Error.WriteLine(
+                $"Booking outcome {facts.Outcome} for idempotency key {facts.IdempotencyKey} was not recorded: {sinkFailure}");
         }
     }
 

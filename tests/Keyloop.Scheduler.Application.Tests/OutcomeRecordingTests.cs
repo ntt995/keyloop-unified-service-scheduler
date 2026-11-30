@@ -40,34 +40,49 @@ public class OutcomeRecordingTests
     {
         var harness = new BookingHarness();
         var failure = new TimeoutException("scripted");
-        switch (failingCall)
-        {
-            case "FindByKey":
-                harness.Appointments.Failure = failure;
-                break;
-            case "Load":
-                harness.ReferenceData.LoadFailure = failure;
-                break;
-            case "GetOpeningHours":
-                harness.ReferenceData.OpeningHoursFailure = failure;
-                break;
-            case "LoadResources":
-                harness.ReferenceData.ResourcesFailure = failure;
-                break;
-            case "Execute":
-                harness.Transaction.OnExecute = _ => Task.FromException<BookingTransactionResult>(failure);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(failingCall), failingCall, message: null);
-        }
+        harness.FailOn(failingCall, failure);
 
         var thrown = await Assert.ThrowsAsync<TimeoutException>(() => harness.CreateAsync(TestBookings.Command()));
 
         Assert.Same(failure, thrown);
         Assert.Equal(failingCall, harness.Calls[^1]);
+        // A failed transaction that reports no lock wait leaves it unknown. Before it, no lock was asked for.
+        var expected = Facts(BookingOutcomeKind.Error, endIsKnown ? End : null);
         AssertFacts(
-            Facts(BookingOutcomeKind.Error, endIsKnown ? End : null),
+            failingCall == "Execute" ? expected with { LockWait = null } : expected,
             Assert.Single(harness.Outcomes.Records));
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(0)]
+    // T5-14: only Persistence can measure the wait, so a transaction that throws sends it back on
+    // the exception. Zero means it failed before it asked for the lock.
+    public async Task Create__TransactionThrowsWithItsLockWait__RecordsThatWait(int milliseconds)
+    {
+        var harness = new BookingHarness();
+        var failure = new InvalidOperationException("scripted");
+        FailedTransactionLockWait.Attach(failure, TimeSpan.FromMilliseconds(milliseconds));
+        harness.Transaction.OnExecute = _ => Task.FromException<BookingTransactionResult>(failure);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.CreateAsync(TestBookings.Command()));
+
+        Assert.Same(failure, thrown);
+        Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), Assert.Single(harness.Outcomes.Records).LockWait);
+    }
+
+    [Fact]
+    // T5-15: an unknown wait must not look like a booking that never waited.
+    public async Task Create__TransactionThrowsWithoutALockWait__RecordsItAsUnknown()
+    {
+        var harness = new BookingHarness();
+        harness.Transaction.OnExecute =
+            _ => Task.FromException<BookingTransactionResult>(new InvalidOperationException("scripted"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => harness.CreateAsync(TestBookings.Command()));
+
+        Assert.Null(Assert.Single(harness.Outcomes.Records).LockWait);
     }
 
     [Fact]
@@ -80,7 +95,7 @@ public class OutcomeRecordingTests
         harness.Transaction.OnExecute = _ => transaction.Task;
 
         // The other fakes complete synchronously, so this returns with the transaction in flight.
-        var booking = harness.Service.CreateAsync(TestBookings.Command(), request.Token);
+        var booking = harness.Service.CreateAsync(TestBookings.Command(), request.Token, request.Token);
         var inFlight = Assert.Single(harness.Transaction.Requests);
 
         // The transaction can't finish before the cancel, so code that awaits it with the token fails.
@@ -181,7 +196,7 @@ public class OutcomeRecordingTests
             case "Error":
                 harness.Transaction.OnExecute =
                     _ => Task.FromException<BookingTransactionResult>(new InvalidOperationException("scripted"));
-                expected = Facts(BookingOutcomeKind.Error, End);
+                expected = Facts(BookingOutcomeKind.Error, End) with { LockWait = null };
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(scenario), scenario, message: null);

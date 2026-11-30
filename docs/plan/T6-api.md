@@ -1,7 +1,8 @@
 # T6 — Api: endpoints, parser, Problem Details, startup checks
 
-- **Status:** Blocked on T5 · **Depends on:** T5 · **Touches:** `src/Keyloop.Scheduler.Api`,
-  `tests/Keyloop.Scheduler.Api.Tests`
+- **Status:** Blocked on T5 and the
+  [T4/T5 integration gate](T5-application.md#integration-gate-required-after-merging-t4) ·
+  **Depends on:** T5 · **Touches:** `src/Keyloop.Scheduler.Api`, `tests/Keyloop.Scheduler.Api.Tests`
 - **Design refs:** [`api-contract.md`](../design/api-contract.md) (all of it; it is the reference for
   behaviour); ADR [0003](../adr/0003-http-json-api-with-idempotency-keys.md),
   [0007](../adr/0007-data-access-dapper-dbup-migration-job.md) rule 2a;
@@ -35,7 +36,10 @@ errors go through one writer so none can leak internals (NFR-6).
 ## Implementation notes
 
 - **Composition:**
-  - `AddApplication()` and `AddPersistence(config)`.
+  - `AddPersistence(config)`. T5 already registers `BookingService` and `AppointmentQueries` as
+    factories (there is no `AddApplication`, code-layout §2). Once every dependency is registered,
+    make them `AddSingleton<BookingService>()` and `AddSingleton<AppointmentQueries>()`, so that
+    start-up checks them, and replace T5-23, which expects a start without ports.
   - `TimeProvider.System` as a singleton.
   - `IBookingOutcomeSink` → `LoggingBookingOutcomeSink` as a singleton. `BookingService` (T5)
     can't be resolved without it.
@@ -49,6 +53,12 @@ errors go through one writer so none can leak internals (NFR-6).
 - **Request timeouts:** `AddRequestTimeouts` with a default policy of `HttpOptions.RequestTimeoutSeconds`.
   The timeout response is written by `ProblemWriter` as `500 INTERNAL_ERROR`, not the default `504`
   (contract §4).
+- **Client-only token** (code-layout §3.2): the timeout middleware makes `RequestAborted` fire on a
+  timeout too. So a middleware **before** `UseRequestTimeouts` saves the original
+  `ctx.RequestAborted` for the request, and the POST handler passes it to `CreateAsync` as
+  `clientAborted`. A T5 probe on SDK 10.0.201 (2026-11-30) showed that the saved token stays clear
+  on a server timeout and fires on a client disconnect. `UseRequestTimeouts` goes after
+  `UseRouting`.
 - **Errors:**
   - `UseExceptionHandler` → `ProblemWriter` `INTERNAL_ERROR`. The detail is generic; the exception is
     logged at Error level with the trace ID.
@@ -70,15 +80,17 @@ errors go through one writer so none can leak internals (NFR-6).
   one `BookingLog` call. `BookingLog` is a
   `[LoggerMessage(EventId = 1000, EventName = "BookingOutcome")]` source-generated method with the
   §5 properties. The level is Error for outcome `Error` and Information otherwise. `Reasons` is
-  `string.Join(",", facts.Reasons)`, and `LockWaitMs` comes from `facts.LockWait` in milliseconds. The trace ID is not a property; it comes
-  from the logging scope (`Activity.Current`) of the request that called `Record`.
+  `string.Join(",", facts.Reasons)`, and `LockWaitMs` comes from `facts.LockWait` in milliseconds,
+  or is `null`, never 0, when `LockWait` is `null`. The trace ID is not a property; it comes
+  from the logging scope (`Activity.Current`) of the request that called `Record`. `Cancelled` is an
+  Information event, like every outcome except `Error`.
 - **POST handler:**
   1. `HasJsonContentType()`, else `415`.
   2. Read the body (`[RequestSizeLimit(16384)]`; over that, the framework's `413`, contract §1).
   3. `CreateAppointmentParser.Parse(body, header)`. If invalid → `400 VALIDATION_FAILED`, and
      record `ValidationFailed` through `IBookingOutcomeSink` (unparsed facts `null`, no reasons,
      `LockWait` zero).
-  4. `BookingService.CreateAsync(command, ctx.RequestAborted)`.
+  4. `BookingService.CreateAsync(command, ctx.RequestAborted, clientAborted)`.
   5. Map the outcome with a single `switch`:
      - `Created` → `201` with `Location: /appointments/{id}`;
      - `KeyReused` → `422 IDEMPOTENCY_KEY_REUSED` `[{IDEMPOTENCY_KEY_REUSED, Idempotency-Key}]`;
@@ -130,7 +142,7 @@ sequenceDiagram
     E->>W: 400 VALIDATION_FAILED (+ sink.Record ValidationFailed)
   else ok
     P-->>E: Ok(command)
-    E->>S: CreateAsync(command, RequestAborted)
+    E->>S: CreateAsync(command, RequestAborted, clientAborted)
     S-->>E: BookingOutcome
     alt Created
       E-->>C: 201 + Location + AppointmentResponse
@@ -181,6 +193,8 @@ sequenceDiagram
     - the trace ID of the request that recorded it.
 
     `ValidationFailed` goes through `IBookingOutcomeSink`, so there is one event path. (V-43, NFR-7)
+12. A client disconnect during a read is recorded as `Cancelled`; the request timeout is recorded as
+    `Error`. (code-layout §4)
 
 ## Test cases
 
@@ -215,7 +229,8 @@ from `TestData.AddCustomerWithVehicleAsync`.
 | T6-14 | **No leaks:** `ProblemAssert` checks every error body in the suite for none of: `SELECT`, `INSERT`, `_no_overlap`, `_fk`, `_uq`, `_ck`, `Exception`, `Npgsql`, `   at `, and internal identifiers (`scheduler.`, `scheduler_app`, `scheduler_owner`, `idempotency_key`, `request_fingerprint`, `dealership_booking_lock`). Plus a dedicated theory over one request per error status, including the forced `500`s | AC 7, V-05, V-40 | Exception or SQL text in `detail` |
 | T6-16 | Factory with `LockTimeoutMs` absent / `0` / `10000` (= command), or `Http:RequestTimeoutSeconds=5` (< command 10) → host start throws `OptionsValidationException` | AC 8, V-14 | Optional or unordered timeouts |
 | T6-17 | Isolated DB where one dealership's `time_zone = 'Mars/Olympus'` → host start fails; the message contains that dealership's ID | AC 8, V-27 | Bad zone misjudges hours at runtime |
-| T6-18 | `Persistence:LockTimeoutMs=500`, `Persistence:CommandTimeoutSeconds=1`, `Http:RequestTimeoutSeconds=2` (order holds), fake `IReferenceDataReader` that waits 5 s on its token → `500 INTERNAL_ERROR` problem after about 2 s, not `504` | AC 10 | Default timeout response |
+| T6-18 | `Persistence:LockTimeoutMs=500`, `Persistence:CommandTimeoutSeconds=1`, `Http:RequestTimeoutSeconds=2` (order holds), fake `IReferenceDataReader` that waits 5 s on its token → `500 INTERNAL_ERROR` problem after about 2 s, not `504`; one outcome event, `Outcome=Error` | AC 10, AC 12 | Default timeout response; a server timeout recorded as `Cancelled` |
+| T6-19 | Same fake reader, default timeouts; the client cancels the POST while the read waits → one outcome event, `Outcome=Cancelled`, Information | AC 12 | No client-only token passed as `clientAborted` |
 
 **Acceptance examples and contract §4 rows**
 
@@ -250,8 +265,8 @@ T6-40 to T6-43 build `LoggingBookingOutcomeSink` over a `LoggerFactory` with
 
 | ID | Given / When / Then | Traces to | Fails without because |
 |---|---|---|---|
-| T6-40 | Theory over every `BookingOutcomeKind`: one `Record` call → exactly one captured entry; `EventId` 1000, name `BookingOutcome`; `Outcome` = the kind's name; level Error for `Error`, Information for the other seven | AC 11, V-43 | Wrong level, or no event per call |
-| T6-41 | Facts with every field set → `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`, `ServiceBayId`, `TechnicianId` equal the facts; `Reasons` [`SERVICE_TYPE_NOT_FOUND`, `START_IN_PAST`] → `SERVICE_TYPE_NOT_FOUND,START_IN_PAST`, empty → empty string; `LockWait` 1234 ms → `LockWaitMs` 1234, zero → 0 | AC 11, V-43 | Wrong mapping or names |
+| T6-40 | Theory over every `BookingOutcomeKind`: one `Record` call → exactly one captured entry; `EventId` 1000, name `BookingOutcome`; `Outcome` = the kind's name; level Error for `Error`, Information for the other eight | AC 11, V-43 | Wrong level, or no event per call |
+| T6-41 | Facts with every field set → `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`, `ServiceBayId`, `TechnicianId` equal the facts; `Reasons` [`SERVICE_TYPE_NOT_FOUND`, `START_IN_PAST`] → `SERVICE_TYPE_NOT_FOUND,START_IN_PAST`, empty → empty string; `LockWait` 1234 ms → `LockWaitMs` 1234, zero → 0, `null` → `null` | AC 11, V-43 | Wrong mapping or names |
 | T6-42 | Captured state keys ⊆ {`Outcome`, `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`, `Reasons`, `ServiceBayId`, `TechnicianId`, `LockWaitMs`, `{OriginalFormat}`}; `ValidationFailed` facts with every nullable field `null` → one event, those properties empty, no exception | AC 11, AGENTS.md §6 | Extra or personal fields; crash on a `400` |
 | T6-43 | `Record` called inside an `Activity` started by the test → the captured `TraceId` equals that activity's trace ID; no `TraceId` key in the state | AC 11, NFR-7 | Trace ID missing or written as a property |
 | T6-44 | AC-1 POST with a `traceparent` header → exactly one `EventId 1000` entry for the request: `Outcome=Confirmed`, `ServiceBayId` B1, `TechnicianId` T1, `LockWaitMs` ≥ 0, `TraceId` carrying the header's trace ID. A POST with no key header → `400` and exactly one entry, `Outcome=ValidationFailed` | AC 11, V-43 | Adapter not registered; `ValidationFailed` bypasses the sink |
@@ -261,7 +276,7 @@ T6-40 to T6-43 build `LoggingBookingOutcomeSink` over a `LoggerFactory` with
 - [ ] **Parser:** write T6-01 to T6-10 and T6-15, run (fail), implement both parsers, run (pass). Commit `USC: T6a request parser`.
 - [ ] **Outcome log adapter:** write T6-40 to T6-43, run (fail), implement `BookingLog` and `LoggingBookingOutcomeSink`, register it, run (pass). Commit `USC: T6b outcome log adapter`.
 - [ ] **Problems:** write `ProblemCatalogue`, `KeyloopProblem` and `ProblemWriter`; the exception handler and status-code pages; T6-11 to T6-13. Commit `USC: T6c problem details`.
-- [ ] **Startup:** write T6-16 to T6-18, run (fail), implement options validation, `TimeZoneStartupCheck` and request timeouts, run (pass). Commit `USC: T6d startup checks and timeouts`.
+- [ ] **Startup:** write T6-16 to T6-19, run (fail), implement options validation, `TimeZoneStartupCheck` and request timeouts, run (pass). Commit `USC: T6d startup checks and timeouts`.
 - [ ] **Endpoints and acceptance:** write `KeyloopApiFactory`; write T6-19 to T6-39 and T6-44, run (fail), implement `AppointmentEndpoints` and the response mapping, run (pass). Commit `USC: T6e endpoints and acceptance tests`.
 - [ ] Run `scripts/verify.sh`: exit 0.
 - [ ] Settle the contract assumptions: record the observed `traceId` format (V-45) and the no-offset parse result (V-44) in the report.
