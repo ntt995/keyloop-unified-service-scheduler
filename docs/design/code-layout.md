@@ -26,8 +26,9 @@
     sink doesn't change the booking's result (§3.2, §4, §5).
   - Telemetry never changes a booking's outcome, in Persistence as well as in Application: a
     failing log call doesn't either (§4).
-  - Implementation-level design changes like these are recorded here without an ADR, as long as
-    they contradict no accepted ADR and change no architectural semantics.
+  - These changes are recorded here without an ADR (human approval, 2026-11-30, for
+    implementation-level changes that contradict no accepted ADR and change no architectural
+    semantics).
 - **Revised 2026-11-30 by human decision** (T4): `AddPersistence` takes a `PersistenceOptions`,
   not an `IConfiguration`. Npgsql and Dapper don't bring the configuration or options types, and the
   alternatives were a new package or a Persistence reference to ASP.NET Core. `AddPersistence` checks
@@ -235,22 +236,23 @@ recording `IBookingOutcomeSink` (Application.Tests).
     `500 INTERNAL_ERROR` through `ProblemWriter`.
   - Nothing else catches exceptions (AGENTS.md §6: no silent swallowing), apart from the cases
     below.
-- **Telemetry never changes a booking's outcome** (human decision 2026-11-30), in Application and
-  in Persistence. The next two bullets say how.
-- **A failing Persistence log call:** every one goes through `BookingTransactionLog`, which catches
-  what the logger throws and writes the log method, the dealership ID and the failure to standard
-  error. The result, or the exception being thrown, is unchanged, so a lock timeout stays `Busy`
-  and a failed rollback's log never replaces the original error (ADR 0007 rules 2b and 4). The log
-  entry is lost.
 - **Client disconnect:** if `clientAborted` is cancelled and an `OperationCanceledException` ends the
   call before the transaction starts, Application records `Cancelled` instead of `Error` and
   rethrows. The Api's request timeout cancels the request's token but not `clientAborted`, so it
   stays `Error`. The tokens are read when the failure surfaces, not when it started: if the client
   also disconnects while a timed-out read is still unwinding, it's recorded as `Cancelled`.
+- **Telemetry never changes a booking's outcome** (human decision 2026-11-30), in Application and
+  in Persistence. The three bullets below say how.
+- **A failing Persistence log call:** every one goes through `BookingTransactionLog`, which catches
+  what the logger throws and writes the log method, the dealership ID and the failure to standard
+  error. The result, or the exception being thrown, is unchanged, so a lock timeout stays `Busy`
+  and a failed rollback's log never replaces the original error (ADR 0007 rules 2b and 4). The log
+  entry may be lost; a logging provider that still works may have received it. Standard error
+  doesn't repeat the entry's details, such as the SQLSTATE or the constraint.
 - **A failing outcome sink:** `BookingService` catches what `Record` throws and writes it to standard
   error, which doesn't depend on the logging pipeline. The booking's result, or its own exception,
-  is unchanged. The outcome event is lost. The Api guards its own `ValidationFailed` call the same
-  way (T6).
+  is unchanged. The outcome event may be lost. The Api guards its own `ValidationFailed` call the
+  same way (T6).
 - **If the standard-error fallback fails too** (formatting the exception, or writing it), in either
   layer, it's ignored without a report. These two catches are the only exceptions to the AGENTS.md
   §6 rule against silent swallowing, because throwing would change the outcome.
@@ -260,7 +262,7 @@ recording `IBookingOutcomeSink` (Application.Tests).
 ## 5. Booking outcome log event (NFR-7, `architecture.md` §7)
 
 One event per booking request, `EventId 1000`, `Information` level (`Error` for outcome `Error`).
-The one exception: if the sink itself fails, the event is lost and standard error says so (§4).
+The one exception: if the sink itself fails, the event may be lost and standard error says so (§4).
 Named properties:
 - `Outcome`: one of `Confirmed`, `Replayed`, `ValidationFailed`, `KeyReused`, `Rejected`,
   `Unavailable`, `Busy`, `Cancelled`, `Error`;

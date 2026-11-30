@@ -1,7 +1,7 @@
 # T5 — Application: booking orchestration and outcome reporting
 
-- **Status:** T4 merged; not done while the
-  [integration gate](#integration-gate-required-after-merging-t4) has open items ·
+- **Status:** Done (2026-11-30). The
+  [integration gate](#integration-gate-required-after-merging-t4) passed ·
   **Depends on:** T3 (rules), T4 (ports and DTOs) · **Touches:**
   `src/Keyloop.Scheduler.Application`, `tests/Keyloop.Scheduler.Application.Tests`,
   `src/Keyloop.Scheduler.Api/Program.cs`, `tests/Keyloop.Scheduler.Api.Tests`
@@ -74,6 +74,10 @@ standard error and the caller still gets the booking's result or its own excepti
 box in the [checklist](#checklist) must be ticked, with the full verification suite green, before T5
 is done or T6 starts. A clean build alone doesn't pass it.
 
+**Passed on 2026-11-30:** every box is ticked, and `scripts/verify.sh` ran 324 tests with none
+failed or skipped. T6 still needs human approval to start. A later change to either branch's code
+needs the suite run again.
+
 T4 was merged from `main` (`0107d37`) on 2026-11-30. T5 had been built against a placeholder copy of
 T4's ports, `T4PortsPlaceholder.cs`, which was deleted in the merge.
 
@@ -136,7 +140,9 @@ is recorded as `Error`, which fits AC 8: it's a real failure.
       standard error) and the service test for `Busy` with broken logging. This also adds the
       database test for `UnexpectedInsertConflictException`.
 - [x] Run `project-code-review` on the integration changes: no blocking findings. The first pass
-      found one (two untested stopwatch stops). The re-review of `144fa44` found none.
+      found one (two untested stopwatch stops). The re-review of `144fa44` found none. A fresh review
+      of the Persistence telemetry change (`f5b1ca9`) found none either. Its smaller findings, in
+      docs, two messages and a test, were fixed afterwards.
 - [x] Remove the warning at the top of this file.
 
 ### For T6
@@ -146,9 +152,10 @@ The matching changes are in [T6](T6-api.md): the registrations, the client-only 
 
 ### Mutation checks at integration (2026-11-30)
 
-Each change was applied on its own to Persistence, `BookingServiceIntegrationTests` and
-`BookingLockWaitOnFailureTests` were run, and the file was restored. Every one made at least one
-test fail.
+Each change was applied on its own to Persistence, and the file was restored afterwards. Five test
+classes were run each time: `BookingServiceIntegrationTests`, `BookingLockWaitOnFailureTests`,
+`BookingErrorMappingTests`, `BookingLoggingFailureTests` and `BookingTransactionLogTests`. Every
+change made at least one test fail.
 
 | Mutation | Gate item |
 |---|---|
@@ -162,11 +169,12 @@ test fail.
 | The stopwatch isn't stopped after statement 6 | I-G |
 | The lookup never finds a stored key | I-A |
 | No lock wait on the under-lock key check | I-E |
+| No lock wait on outcomes decided after a conflict | I-E |
 | A later reference query, or the qualified-technician query, ignores the token | I-H |
+| Appointment reads, or reference reads, ignore the token | I-H |
 | Persistence log calls, or their standard-error fallback, not guarded | telemetry |
 | One log method bypasses the guard | telemetry |
 | A lost log record isn't reported | telemetry |
-| Appointment reads, or reference reads, ignore the token | I-H |
 
 ### Mutation checks (2026-11-30)
 
@@ -289,13 +297,13 @@ the `FakeClock` baseline from the [shared conventions](README.md#shared-test-con
 
 ## Steps
 
-- [ ] Write the port fakes in `Application.Tests/Fakes/`.
-- [ ] Write T5-01 to T5-07 and T5-13, run (fail), implement `BookingService` and the outcome types, run (pass).
-- [ ] Write T5-08 to T5-11, run (fail), implement the outcome recording through `IBookingOutcomeSink` and the error path, run (pass).
-- [ ] Write T5-12, implement `AppointmentQueries`, run (pass).
-- [ ] Mutation check: move the replay lookup after `BookingRules.Evaluate`, and T5-02 and T5-04 fail. Revert.
-- [ ] Run `VERIFY_SKIP_INTEGRATION=1 scripts/verify.sh`, then the full run: exit 0.
-- [ ] Commit: `USC: T5 application booking orchestration`.
+- [x] Write the port fakes in `Application.Tests/Fakes/`.
+- [x] Write T5-01 to T5-07 and T5-13, run (fail), implement `BookingService` and the outcome types, run (pass).
+- [x] Write T5-08 to T5-11, run (fail), implement the outcome recording through `IBookingOutcomeSink` and the error path, run (pass). T5-11 passed at once, because it only checks a declaration; a mutation showed that it can fail.
+- [x] Write T5-12, implement `AppointmentQueries`, run (pass).
+- [x] Mutation check: move the replay lookup after `BookingRules.Evaluate`, and T5-02 and T5-04 fail. Revert.
+- [x] Run `VERIFY_SKIP_INTEGRATION=1 scripts/verify.sh`, then the full run: exit 0.
+- [x] Commit: `USC: T5 application booking orchestration`.
 
 ## How to test
 
@@ -307,6 +315,6 @@ Expected: all T5 tests pass. T5-10's output shows one recorded `BookingOutcomeFa
 
 ## Definition of done
 
-- [ ] AC 1–11 hold; T5-01 to T5-27 pass; mutation check recorded.
-- [ ] `project-code-review` in a fresh subagent (diff + architecture §3.1, §7 + contract §2.3, §4 + code-layout §3.2, §5) → no blocking findings.
-- [ ] AGENTS.md §8 report.
+- [x] AC 1–11 hold; T5-01 to T5-27 pass; mutation check recorded.
+- [x] `project-code-review` in a fresh subagent (diff + architecture §3.1, §7 + contract §2.3, §4 + code-layout §3.2, §5) → no blocking findings.
+- [x] AGENTS.md §8 report (given to the human with the completion report).

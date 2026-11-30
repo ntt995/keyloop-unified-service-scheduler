@@ -1,8 +1,11 @@
 # T6 — Api: endpoints, parser, Problem Details, startup checks
 
-- **Status:** Blocked on T5 and the
-  [T4/T5 integration gate](T5-application.md#integration-gate-required-after-merging-t4) ·
+- **Status:** Not started; needs human approval. T5 and the
+  [T4/T5 integration gate](T5-application.md#integration-gate-required-after-merging-t4) are done ·
   **Depends on:** T5 · **Touches:** `src/Keyloop.Scheduler.Api`, `tests/Keyloop.Scheduler.Api.Tests`
+- **Open point from the T5 review:** the exception handler "logs once, then writes `500`". Decide how
+  the problem response survives a logger that throws. The telemetry rule is recorded for Application
+  and Persistence (code-layout §4).
 - **Design refs:** [`api-contract.md`](../design/api-contract.md) (all of it; it is the reference for
   behaviour); ADR [0003](../adr/0003-http-json-api-with-idempotency-keys.md),
   [0007](../adr/0007-data-access-dapper-dbup-migration-job.md) rule 2a;

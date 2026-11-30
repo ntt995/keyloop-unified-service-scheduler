@@ -140,7 +140,7 @@ public sealed class BookingService(
         try
         {
             Console.Error.WriteLine(
-                $"Booking outcome {facts.Outcome} for idempotency key {facts.IdempotencyKey} was not recorded: {sinkFailure}");
+                $"Booking outcome {facts.Outcome} for idempotency key {facts.IdempotencyKey} may not have been recorded: {sinkFailure}");
         }
         catch (Exception)
         {

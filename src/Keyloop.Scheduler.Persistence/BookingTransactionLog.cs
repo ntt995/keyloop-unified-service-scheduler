@@ -106,7 +106,7 @@ internal static class BookingTransactionLog
             try
             {
                 Console.Error.WriteLine(
-                    $"Persistence log {name} for dealership {dealershipId} was not written: {loggingFailure}");
+                    $"Persistence log {name} for dealership {dealershipId} may not have been written: {loggingFailure}");
             }
             catch (Exception)
             {

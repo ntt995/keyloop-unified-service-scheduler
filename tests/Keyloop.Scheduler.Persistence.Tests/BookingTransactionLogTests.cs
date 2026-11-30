@@ -4,8 +4,9 @@ using Xunit;
 
 namespace Keyloop.Scheduler.Persistence.Tests;
 
-// Every Persistence log call is telemetry, so none may throw into the booking. The methods are found
-// by reflection, so one added later is covered without a change here.
+// Every Persistence log call is telemetry, so none may throw into the booking. The log methods are
+// found by reflection, whatever their visibility, so one added later is exercised by both theories.
+// The count test then fails until it's updated.
 [Trait("Category", "Unit")]
 public sealed class BookingTransactionLogTests
 {
@@ -45,8 +46,14 @@ public sealed class BookingTransactionLogTests
         Assert.True(brokenError.WasWrittenTo);
     }
 
-    private static MethodInfo[] Methods() => typeof(BookingTransactionLog)
-        .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
+    // Every static method but the guard itself.
+    private static MethodInfo[] Methods() =>
+    [
+        .. typeof(BookingTransactionLog)
+            .GetMethods(
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(method => method.Name != "Write"),
+    ];
 
     private static void Invoke(string name, ILogger logger)
     {
