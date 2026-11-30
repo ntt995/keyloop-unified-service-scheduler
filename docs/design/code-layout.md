@@ -35,6 +35,17 @@
   the options and throws, so start-up still fails on a bad value. The Api binds the section (§3.3).
   The same decision lets `Persistence.Tests` reference the `Microsoft.AspNetCore.App` framework.
 
+- **Revised 2026-11-30** (T6, implementation level: no accepted ADR is contradicted and no
+  architectural semantics change):
+  - `ParseResult.Invalid` carries the values that did parse, for the `ValidationFailed` facts (§3.4).
+  - The timeouts are checked at composition, before `AddPersistence`, not with `ValidateOnStart`:
+    `AddPersistence` checks its own settings while registering, so a later check would never be
+    reached (§3.4).
+  - The Api's two telemetry calls are guarded too, and the exception handler's log replaces the
+    framework's (§4). A request that has timed out is answered `500` even if its booking then
+    finishes (§4).
+  - The console log is JSON with scopes (§5).
+
 This document covers Phase 3 item 5: how the four HLD components (`architecture.md` §2.2) and the
 migrator (ADR 0007) map to projects, namespaces and the interfaces between them. The Phase 4 tickets
 in [`docs/plan/`](../plan/README.md) use the names below. When a ticket and this document disagree,
@@ -176,18 +187,24 @@ it's marked as an interface or a static class.
 | Type | Signature | Notes |
 |---|---|---|
 | `Program` | top-level statements, plus `public partial class Program;` | The composition root. Registers `BookingService` and `AppointmentQueries` as singletons: both are stateless. T5 registers them as factories, so the app starts before their ports are registered; T6 makes them plain registrations, which ASP.NET Core checks at start-up in Development. Exposed for WebApplicationFactory (ADR 0009) |
-| `HttpOptions` | `RequestTimeoutSeconds` (int, default 15) | Config section `Http` |
+| `HttpOptions` | `RequestTimeoutSeconds` (int, default 15) | Config section `Http`, bound while composing |
 | `TimeZoneStartupCheck` | `sealed class TimeZoneStartupCheck : IHostedService`; `StartAsync` calls `StartupValidation.ValidateTimeZonesAsync` | A failure stops host start-up |
-| `StartupValidation` | `static void ValidateTimeouts(PersistenceOptions p, HttpOptions h)` (throws `OptionsValidationException`); `static Task ValidateTimeZonesAsync(IReferenceDataReader reader, CancellationToken ct)` | Lock < command < HTTP (ADR 0007 rule 2a); every zone resolves (data-model §9). Skipped when the entry assembly is `GetDocument.Insider` (ADR 0008 rule 3) |
+| `StartupValidation` | `static void ValidateTimeouts(PersistenceOptions p, HttpOptions h)` (throws `OptionsValidationException`); `static Task ValidateTimeZonesAsync(IReferenceDataReader reader, CancellationToken ct)` | Lock < command < HTTP (ADR 0007 rule 2a); every zone resolves (data-model §9). `ValidateTimeouts` runs while composing, before `AddPersistence`. Skipped when the entry assembly is `GetDocument.Insider` (ADR 0008 rule 3) |
+| `DatabaseRegistration` | `static void AddDatabase(this WebApplicationBuilder builder, HttpOptions http)` | Binds `Persistence`, validates the timeouts, calls `AddPersistence` and adds `TimeZoneStartupCheck`: the one call T7 skips |
+| `RequestTimeouts`, `ClientAbortedFeature` | `AddKeyloopRequestTimeouts(HttpOptions)`, `UseClientAbortedToken()`, `HttpContext.ClientAborted()` | The default timeout policy (`500`), and the request's token saved before `UseRequestTimeouts` replaces it |
 | `CreateAppointmentRequest` | `record CreateAppointmentRequest(Guid CustomerId, Guid VehicleId, Guid ServiceTypeId, Guid DealershipId, DateTimeOffset StartAt)` | Filled by the parser, after validation. Declared as the accepted body for OpenAPI (contract §8) |
 | `AppointmentResponse` | record matching contract §3.2, with `string` times formatted `yyyy-MM-ddTHH:mm:ssZ` | Built from `AppointmentView` |
 | `FieldError` | `record FieldError(string Code, string? Field)` | One `errors[]` entry |
-| `CreateAppointmentParser` | `static ParseResult Parse(ReadOnlySpan<byte> body, string? idempotencyKeyHeader)`; `ParseResult` = `Ok(CreateAppointmentCommand)` or `Invalid(IReadOnlyList<FieldError>)` | Contract §2.1–2.2, with errors sorted as §5.1 requires. Uses `Utf8JsonReader`, never model binding |
+| `CreateAppointmentParser` | `static ParseResult Parse(ReadOnlySpan<byte> body, string? idempotencyKeyHeader)`; `ParseResult` = `Ok(CreateAppointmentCommand)` or `Invalid(IReadOnlyList<FieldError> Errors, string? IdempotencyKey, Guid? DealershipId, Guid? ServiceTypeId, DateTimeOffset? StartAt)` | Contract §2.1–2.2, with errors sorted as §5.1 requires. Uses `Utf8JsonReader`, never model binding. `startAt` must match the RFC 3339 shape before .NET parses it: `TryParseExact` alone also takes `+0100` and `+1:00` |
+| `UuidText` | `static bool TryParse(string? text, out Guid value)` | The one spelling accepted, 8-4-4-4-12 in either case (contract §1): body IDs, the key and the path ID |
 | `IdempotencyKeyParser` | `static bool TryParse(string? header, out string normalisedKey)` | Quoted Structured Field string or bare UUID, any case, normalised to lowercase |
 | `ProblemCatalogue` | `static ProblemSpec For(string code)`; `ProblemSpec(int Status, string Type, string Title)` | Contract §5.2, verbatim |
 | `KeyloopProblem` | `record KeyloopProblem(string Type, string Title, int Status, string Detail, string Code, IReadOnlyList<FieldError> Errors, string TraceId)` | The **one** problem schema (contract §5.1, ADR 0008 rule 4) |
-| `ProblemWriter` | `static IResult Problem(HttpContext ctx, string code, IReadOnlyList<FieldError> errors, string detail)` | The only way an error body is written. Sets `traceId` from `Activity.Current` |
+| `ProblemWriter` | `static IResult Problem(HttpContext ctx, string code, IReadOnlyList<FieldError> errors, string detail)`; `static IResult FrameworkProblem(HttpContext ctx, int status)` | The only way an error body is written. Sets `traceId` from `Activity.Current`. Neither depends on the `Accept` header |
+| `ProblemPipeline`, `UnhandledExceptionHandler` | `AddKeyloopProblems()`, `UseKeyloopProblems()` | The exception handler and status-code pages. A `BadHttpRequestException` keeps its status (the `413`); a routing `415` gets the contract's shape |
 | `AppointmentEndpoints` | `static IEndpointRouteBuilder MapAppointments(this IEndpointRouteBuilder app)` | `POST /appointments`, `GET /appointments/{id}` |
+| `BookingResults` | `static IResult From(HttpContext ctx, BookingOutcome outcome)` | Contract §4 and the §5.1 entry fields, in one place |
+| `BestEffort` | `static void Run(string what, Action telemetry)` | The Api's telemetry guard, with the standard-error fallback (§4) |
 | `LoggingBookingOutcomeSink` | `sealed class LoggingBookingOutcomeSink(ILogger<LoggingBookingOutcomeSink> logger) : IBookingOutcomeSink` | The only writer of the §5 event. Maps the facts to the §5 properties and chooses the level. Registered in `Program.cs` (composition root) |
 | `BookingLog` | `static partial class` with `[LoggerMessage(EventId = 1000, EventName = "BookingOutcome")]` methods | Owned by the Api, used only by `LoggingBookingOutcomeSink` (§5) |
 
@@ -233,7 +250,10 @@ recording `IBookingOutcomeSink` (Application.Tests).
   - Application records outcome `Error` through `IBookingOutcomeSink` (NFR-7, §5) and rethrows.
     The Api adapter writes that event at Error level. The exception object is not part of it.
   - The Api exception handler logs the exception once, with the trace ID, and writes
-    `500 INTERNAL_ERROR` through `ProblemWriter`.
+    `500 INTERNAL_ERROR` through `ProblemWriter`. Its log is guarded like every other telemetry
+    call. It also suppresses the middleware's own log (`SuppressDiagnosticsCallback`), which is
+    unguarded and runs before the handler: with it, a logger that throws loses the problem response
+    (T6, observed by removing each guard).
   - Nothing else catches exceptions (AGENTS.md §6: no silent swallowing), apart from the cases
     below.
 - **Client disconnect:** if `clientAborted` is cancelled and an `OperationCanceledException` ends the
@@ -241,8 +261,13 @@ recording `IBookingOutcomeSink` (Application.Tests).
   rethrows. The Api's request timeout cancels the request's token but not `clientAborted`, so it
   stays `Error`. The tokens are read when the failure surfaces, not when it started: if the client
   also disconnects while a timed-out read is still unwinding, it's recorded as `Cancelled`.
-- **Telemetry never changes a booking's outcome** (human decision 2026-11-30), in Application and
-  in Persistence. The three bullets below say how.
+- **A booking that finishes after its request timed out:** the transaction takes no token. The Api
+  doesn't send the late result; it lets the timeout answer `500 INTERNAL_ERROR` (contract §4). The
+  outcome event still says what happened, and a retry with the same key returns what was stored. A
+  late result would be written with a cancelled token, and a body written that way can arrive cut
+  short (T6 probe, with a large body).
+- **Telemetry never changes a booking's outcome** (human decision 2026-11-30), in Application,
+  in Persistence and in the Api. The bullets below say how.
 - **A failing Persistence log call:** every one goes through `BookingTransactionLog`, which catches
   what the logger throws and writes the log method, the dealership ID and the failure to standard
   error. The result, or the exception being thrown, is unchanged, so a lock timeout stays `Busy`
@@ -252,10 +277,11 @@ recording `IBookingOutcomeSink` (Application.Tests).
 - **A failing outcome sink:** `BookingService` catches what `Record` throws and writes it to standard
   error, which doesn't depend on the logging pipeline. The booking's result, or its own exception,
   is unchanged. The outcome event may be lost. The Api guards its own `ValidationFailed` call the
-  same way (T6).
-- **If the standard-error fallback fails too** (formatting the exception, or writing it), in either
-  layer, it's ignored without a report. These two catches are the only exceptions to the AGENTS.md
-  §6 rule against silent swallowing, because throwing would change the outcome.
+  same way, and its exception log (`BestEffort`, T6).
+- **If the standard-error fallback fails too** (formatting the exception, or writing it), in any
+  of these layers, it's ignored without a report. These catches, one per layer, are the only
+  exceptions to the AGENTS.md §6 rule against silent swallowing, because throwing would change the
+  outcome.
 - **Lock wait of a failed transaction:** Application catches the transaction's exception only to read
   `FailedTransactionLockWait`, then rethrows it unchanged.
 
@@ -266,12 +292,16 @@ The one exception: if the sink itself fails, the event may be lost and standard 
 Named properties:
 - `Outcome`: one of `Confirmed`, `Replayed`, `ValidationFailed`, `KeyReused`, `Rejected`,
   `Unavailable`, `Busy`, `Cancelled`, `Error`;
-- `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc`;
+- `IdempotencyKey`, `DealershipId`, `ServiceTypeId`, `StartAtUtc`, `EndAtUtc` (the two times are
+  text in the contract §1 format, `2026-06-01T08:00:00Z`: a log formatter would otherwise write
+  them without a zone);
 - `Reasons`: codes joined with commas, empty if none;
 - `ServiceBayId`, `TechnicianId`: when confirmed or replayed;
 - `LockWaitMs`: 0 if the lock was never requested; `null`, never 0, if the wait is unknown.
 
 The trace ID comes from the logging scope (`Activity.Current`), not a property. IDs only, no names.
+The console log is JSON with scopes (`AddJsonConsole`, built into .NET): the default console prints
+neither the scope, which holds the trace ID (contract §7), nor the named properties.
 
 **Who writes it.** Application decides the outcome and supplies the facts; the Api emits the event.
 - `BookingService` calls `IBookingOutcomeSink.Record` once per booking request, with a
@@ -304,7 +334,7 @@ Application references no logging package (§2).
   assembly ships in `Microsoft.AspNetCore.App`, not `Microsoft.NETCore.App`). Replaced by the
   `IBookingOutcomeSink` port and the Api adapter (§5)
 - `Utf8JsonReader` lets the parser collect every field error in one pass, including duplicate and
-  unknown properties — status: open (T6 tests)
+  unknown properties — status: confirmed (T6, `CreateAppointmentParserTests`)
 
 ### Risks
 - **Pass-through layers:** with Persistence owning the transaction, Application is thin. Low

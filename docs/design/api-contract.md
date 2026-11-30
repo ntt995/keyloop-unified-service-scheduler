@@ -372,9 +372,11 @@ item 5. This contract doesn't depend on either. It adds:
 ### Assumptions
 - ASP.NET Core's default JSON binding for `DateTimeOffset` might accept a time without an offset
   and assume server-local time. So `startAt` is parsed and checked explicitly, never through the
-  default binding — status: open (not verified; the Phase 4 validation test in §10 settles it)
+  default binding — status: confirmed (T6, 2026-11-30: with `TZ=America/New_York`,
+  `System.Text.Json` read `2027-07-11T09:00:00` as `-04:00`; the parser rejects it)
 - The default Problem Details `traceId` format (`00-…-00`) matches what the API writes explicitly
-  — status: open (the docs show it only on the default 500 response; Phase 4 test)
+  — status: confirmed (T6, 2026-11-30: the framework's `404` and `413` and the API's own problems
+  all carried `00-<32 hex>-<16 hex>-00`)
 - Bursts clear within about 1 s, so `Retry-After: 1` is sensible — status: open (relies on C-18,
   measured by the Phase 4 burst test)
 - ADR 0008 is accepted; if not, §8 falls away and the rest stands — status: open
