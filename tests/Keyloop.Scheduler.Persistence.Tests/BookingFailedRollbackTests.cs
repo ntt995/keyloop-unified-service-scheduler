@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using Keyloop.Scheduler.Application;
 using Keyloop.Scheduler.Domain;
 using Keyloop.Scheduler.TestSupport;
@@ -158,6 +159,74 @@ public sealed class BookingFailedRollbackTests(PostgresFixture fixture) : IAsync
     }
 
     [Fact]
+    public async Task Execute__RollbackFailsAndTheLookupOnTheNewConnectionFails__ThrowsTheConflict()
+    {
+        await using var network = new FaultyNetwork(App);
+        await using var harness = new BookingHarness(network.ConnectionString);
+        var request = await harness.RequestAsync();
+        network.SpoilOnce(Rollback);
+        await using var holder = await HeldTransaction.BeginAsync(Owner);
+        await ArrangeAsync(holder, Conflict.VehicleBookedElsewhere, request);
+
+        var booking = harness.ExecuteAsync(request);
+        await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
+        // Armed only now: the booking has already looked the key up once, under the lock.
+        network.CutAt(KeyLookup);
+        await holder.CommitAsync();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => booking);
+
+        Assert.Equal("appointment_vehicle_no_overlap", error.ConstraintName);
+        Assert.Equal(1, network.Spoiled);
+        Assert.Equal(1, network.Cuts);
+        Assert.Collection(
+            PersistenceLogs(harness),
+            rollback => Assert.Equal("BookingRollbackFailed", rollback.EventId.Name),
+            original => AssertOriginalConflict(original, "23P01", "appointment_vehicle_no_overlap"),
+            lookup => AssertLookupFailure(lookup, "23P01", "appointment_vehicle_no_overlap"));
+        Assert.Equal(0, await PgActivity.CountIdleInTransactionAsync(App));
+    }
+
+    [Fact]
+    public async Task Execute__RollbackFailsAfterALockTimeout__StillBusy()
+    {
+        await using var network = new FaultyNetwork(App);
+        await using var harness = new BookingHarness(network.ConnectionString, lockTimeoutMs: 500);
+        var request = await harness.RequestAsync();
+        network.CutAt(Rollback);
+        await using var holder = await HeldTransaction.BeginAsync(Owner);
+        await holder.LockDealershipAsync(SeedIds.D1);
+
+        var result = await harness.ExecuteAsync(request);
+
+        Assert.IsType<BookingTransactionResult.Busy>(result);
+        Assert.Equal(1, network.Cuts);
+        Assert.Equal(
+            ["BookingRollbackFailed", "BookingLockTimeout"],
+            PersistenceLogs(harness).Select(entry => entry.EventId.Name));
+    }
+
+    [Fact]
+    public async Task Execute__RollbackFailsAfterABayOverlap__StillALockProtocolViolation()
+    {
+        await using var network = new FaultyNetwork(App);
+        await using var harness = new BookingHarness(network.ConnectionString);
+        var request = await harness.RequestAsync();
+        network.CutAt(Rollback);
+        await using var holder = await HeldTransaction.BeginAsync(Owner);
+        // Without the dealership lock, as a writer that broke the protocol would.
+        await holder.InsertAsync(
+            SeedIds.D1, SeedIds.D1_B1, SeedIds.D1_T3, await TestData.AddCustomerWithVehicleAsync(Owner));
+
+        await Assert.ThrowsAsync<LockProtocolViolationException>(
+            () => holder.CommitOnceBlockedAsync(harness.ExecuteAsync(request), App));
+
+        Assert.Equal(1, network.Cuts);
+        Assert.Equal(
+            ["BookingRollbackFailed", "BookingLockProtocolViolated"],
+            PersistenceLogs(harness).Select(entry => entry.EventId.Name));
+    }
+
+    [Fact]
     // The reported wait is for the lock only, even when what follows the timeout is slow.
     public async Task Execute__SlowRollbackAfterALockTimeout__LockWaitLeavesTheRollbackOut()
     {
@@ -225,9 +294,11 @@ public sealed class BookingFailedRollbackTests(PostgresFixture fixture) : IAsync
     {
         Assert.Equal("BookingConflictLookupFailed", entry.EventId.Name);
         Assert.Equal(LogLevel.Error, entry.Level);
-        // The network failure, not the conflict.
-        Assert.IsAssignableFrom<NpgsqlException>(entry.Exception);
-        Assert.IsNotType<PostgresException>(entry.Exception);
+        // The network failure, not the conflict. Npgsql usually wraps it, but a connection reset
+        // while it is opening can surface as a bare SocketException (seen on macOS).
+        Assert.True(
+            entry.Exception is (NpgsqlException or SocketException) and not PostgresException,
+            $"Not a network failure: {entry.Exception?.GetType().Name}");
         Assert.Equal(sqlState, entry.State["SqlState"]);
         Assert.Equal(constraint, entry.State["Constraint"]);
     }

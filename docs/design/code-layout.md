@@ -202,8 +202,9 @@ recording `IBookingOutcomeSink` (Application.Tests).
     violation, unexpected insert conflict), it logs one Error entry with the specifics (for example
     the dealership ID) before it throws (ADR 0007 rule 2b). Tests that need "the error log naming X"
     assert on this entry, whose category is `Keyloop.Scheduler.Persistence.*`.
-  - **If the rollback fails** (ADR 0007 rule 2b; revised 2026-11-30 by human decision), that
-    failure gets its own Error entry, which names the original error. The original error still
+  - **If the rollback fails** (ADR 0007 rule 2b, unchanged; this design revised 2026-11-30 by
+    human decision), that failure gets its own Error entry, which names the original error. The
+    original error still
     decides the outcome. For a unique-key or vehicle conflict, the conflict also gets its own
     Warning entry, and the key is looked up once on a new connection.
   - **If the lookup after a conflict fails**, on either connection, Persistence logs an Error entry,

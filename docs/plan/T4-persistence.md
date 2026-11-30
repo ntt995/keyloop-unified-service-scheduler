@@ -64,15 +64,15 @@ try
 catch InvalidOperationException from st. 6:
   RollbackAsync; log Error {DealershipId}; throw LockRowMissingException
 catch PostgresException e:
-  RollbackAsync (a rollback failure is logged with e, never replaces it)
+  RollbackAsync (a rollback failure gets its own entry, naming e; it never replaces e)
   kind = InsertErrorMapper.Classify(e)
   LockTimeout            → log Warning; return Busy(lockWait so far)
   IdempotencyKeyUnique | VehicleOverlap
                          → stored = FindByKey with no transaction. If RollbackAsync
                            succeeded, on the SAME connection (one pool slot per request). If
                            it failed, log the rollback failure and the conflict as separate
-                           entries and use a fresh connection (ADR 0007 rule 2b; revised
-                           2026-11-30 by human decision)
+                           entries and use a fresh connection (ADR 0007 rule 2b, unchanged;
+                           ticket revised 2026-11-30 by human decision)
                            One attempt. If the lookup throws: log it, give no outcome, and
                            rethrow the original conflict
                            result = MapAfterRelookup(kind, stored, fingerprint, lockWait)

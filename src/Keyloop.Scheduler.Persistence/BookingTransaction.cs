@@ -192,8 +192,9 @@ internal sealed class BookingTransaction(
 
     // A new statement outside the failed transaction (ADR 0007 rules 2b and 4). After a rollback
     // it runs on the same connection, so the request needs no second one from the pool. If the
-    // rollback failed, that connection can't be trusted, so a new one is opened. Either way there
-    // is one attempt (rule 3).
+    // rollback failed, that connection can't be trusted, so a new one is opened. The choice is
+    // made here and not left to Dapper, which silently reopens a closed connection but would use
+    // an open one with a failed transaction. Either way there is one attempt (rule 3).
     private async Task<StoredBooking?> LookUpKeyAgainAsync(
         NpgsqlConnection bookingConnection, bool rolledBack, string key)
     {
