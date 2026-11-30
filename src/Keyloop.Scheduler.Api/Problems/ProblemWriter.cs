@@ -6,7 +6,7 @@ namespace Keyloop.Scheduler.Api.Problems;
 // the problem whatever the request's Accept header says: an error is always a Problem Details.
 internal static class ProblemWriter
 {
-    private const string ContentType = "application/problem+json";
+    public const string ContentType = "application/problem+json";
 
     public static IResult Problem(HttpContext ctx, string code, IReadOnlyList<FieldError> errors, string detail)
     {

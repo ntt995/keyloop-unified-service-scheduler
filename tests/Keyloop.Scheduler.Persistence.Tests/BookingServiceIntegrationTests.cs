@@ -117,14 +117,14 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
         await holder.LockDealershipAsync(SeedIds.D1);
         var booking = CreateAsync(Command());
         await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
-        await Task.Delay(Hold, Cancellation);
+        var held = await HeldTransaction.HoldAsync(Hold);
         await holder.CommitAsync();
 
         Assert.IsType<BookingOutcome.Created>(await booking);
 
         var record = Assert.Single(_sink.Records);
         Assert.Equal(BookingOutcomeKind.Confirmed, record.Outcome);
-        Assert.InRange(record.LockWait ?? TimeSpan.Zero, Hold, Ceiling);
+        Assert.InRange(record.LockWait ?? TimeSpan.Zero, held, Ceiling);
     }
 
     [Theory]
@@ -143,7 +143,7 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
         await holder.LockDealershipAsync(SeedIds.D1);
         var booking = harness.ExecuteAsync(retry);
         await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
-        await Task.Delay(Hold, Cancellation);
+        var held = await HeldTransaction.HoldAsync(Hold);
         await holder.CommitAsync();
 
         var result = await booking;
@@ -153,7 +153,7 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
                 ? typeof(BookingTransactionResult.Replayed)
                 : typeof(BookingTransactionResult.KeyReused),
             result);
-        Assert.InRange(result.LockWait, Hold, Ceiling);
+        Assert.InRange(result.LockWait, held, Ceiling);
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
         await holder.LockDealershipAsync(SeedIds.D1);
         var booking = CreateAsync(Command());
         await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
-        await Task.Delay(Hold, Cancellation);
+        var held = await HeldTransaction.HoldAsync(Hold);
         await using (var killer = new NpgsqlConnection(App))
         {
             await killer.OpenAsync(Cancellation);
@@ -178,7 +178,7 @@ public sealed class BookingServiceIntegrationTests : IAsyncLifetime
 
         var record = Assert.Single(_sink.Records);
         Assert.Equal(BookingOutcomeKind.Error, record.Outcome);
-        Assert.InRange(record.LockWait ?? TimeSpan.Zero, Hold, Ceiling);
+        Assert.InRange(record.LockWait ?? TimeSpan.Zero, held, Ceiling);
     }
 
     [Fact]

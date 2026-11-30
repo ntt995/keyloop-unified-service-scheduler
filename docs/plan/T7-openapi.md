@@ -1,6 +1,7 @@
 # T7 — OpenAPI document (ADR 0008)
 
-- **Status:** Blocked on T6 · **Depends on:** T6 (endpoints exist); ADR 0008 accepted (T0) ·
+- **Status:** Implemented and independently reviewed; awaiting human acceptance (2026-11-30). See
+  [Implementation record](#implementation-record) · **Depends on:** T6 (endpoints exist); ADR 0008 accepted (T0) ·
   **Touches:** `src/Keyloop.Scheduler.Api`, `tests/Keyloop.Scheduler.Api.Tests`, `docs/api/openapi.json`,
   `scripts/verify.sh`
 - **Design refs:** ADR [0008](../adr/0008-openapi-document-generation.md) rules 1–5 and Phase 4
@@ -94,11 +95,11 @@ flowchart LR
 
 ## Steps
 
-- [ ] Add the two pins to `Directory.Packages.props` and reference them from Api; set the three MSBuild properties.
-- [ ] Write T7-01 to T7-05 against an empty or missing file, and run them: they fail.
-- [ ] Add `AddOpenApi`/`MapOpenApi`, the metadata, the header transformer and the build-time skip. Build, commit the generated file, and run the tests: they pass.
-- [ ] Run T7-06 to T7-09; update `verify.sh`; run `scripts/verify.sh`: exit 0.
-- [ ] Commit: `USC: T7 OpenAPI document`.
+- [x] Add the two pins to `Directory.Packages.props` and reference them from Api; set the three MSBuild properties.
+- [x] Write T7-01 to T7-05 against an empty or missing file, and run them: they fail.
+- [x] Add `AddOpenApi`/`MapOpenApi`, the metadata, the header transformer and the build-time skip. Build, commit the generated file, and run the tests: they pass.
+- [x] Run T7-06 to T7-09; update `verify.sh`; run `scripts/verify.sh`: exit 0.
+- [x] Commit: `USC: T7 OpenAPI document`.
 
 ## How to test
 
@@ -112,6 +113,69 @@ Expected: `["/appointments","/appointments/{id}"]`; OpenAPI tests pass; `git dif
 
 ## Definition of done
 
-- [ ] AC 1–5 hold; T7-01 to T7-09 pass.
-- [ ] `project-code-review` in a fresh subagent (diff + ADR 0008 + api-contract §4, §8) → no blocking findings.
-- [ ] AGENTS.md §8 report, including the resolved `Microsoft.OpenApi` version (ADR 0008 "not verified").
+- [x] AC 1–5 hold; T7-01 to T7-09 pass.
+- [x] `project-code-review` in a fresh subagent (diff + ADR 0008 + api-contract §4, §8) → no blocking findings.
+- [x] AGENTS.md §8 report, including the resolved `Microsoft.OpenApi` version (ADR 0008 "not verified").
+
+## Implementation record
+
+`scripts/verify.sh` on 2026-11-30: 530 tests (T6's 524 plus 6), none failed or skipped; pins OK;
+`openapi.json is current`.
+
+### Test cases → evidence
+
+| ID | Where | Result (2026-11-30) |
+|---|---|---|
+| T7-01 to T7-04 | `OpenApiDocumentTests` (5 tests) | RED first: the file was missing. Then pass |
+| T7-05 | `OpenApiDocumentTests.Served__RunningApp__EqualsTheCommittedDocument` | RED first (`404`). Pass after the `servers` fix below |
+| T7-06 | Script | Before the skip: the build failed with `OptionsValidationException: Persistence:LockTimeoutMs is required`. After: `env -u Persistence__ConnectionString dotnet build` passes. Also built in `mcr.microsoft.com/dotnet/sdk:10.0` (10.0.404) with `--network none`: `Build succeeded`, and the file is byte-identical to the macOS one |
+| T7-07 | Script | Adding `503` to the GET: `git diff --exit-code` → exit 1 (10 lines added). Reverted → exit 0 |
+| T7-08 | `dotnet list package --include-transitive` | `Microsoft.AspNetCore.OpenApi` 10.0.15, `Microsoft.Extensions.ApiDescription.Server` 10.0.15, `Microsoft.OpenApi` **2.13.0**; no `Microsoft.*` 11.x |
+| T7-09 | `ErrorResponseTests`, `ProblemPipelineTests` | Pass: `text/plain`, `application/xml` and an empty type are still `415 UNSUPPORTED_MEDIA_TYPE` in contract shape |
+
+Under Compose (Production, real PostgreSQL, port 18080, temporary project): `GET /openapi/v1.json`
+→ `200`, paths `["/appointments","/appointments/{id}"]`, equal to the committed file after key
+sorting; `text/plain` POST → `415 application/problem+json`.
+
+### Where the implementation differs from this ticket
+
+- **No stand-in ports.** The generation branch skips `AddDatabase` and sets `ValidateOnBuild = false`.
+  The ports are never resolved while the document is written, and endpoint inference only checks
+  that `BookingService` is registered. Without this, `ASPNETCORE_ENVIRONMENT=Development dotnet build`
+  failed (T6 review nit 4). Builds in both environments now pass and give the same file.
+- **No `servers` in the document.** The framework added `servers: [{"url": "http://localhost/"}]`
+  from the request, so T7-05 failed. A document transformer clears it: paths are relative to
+  where the document is served, which is the contract's base path `/` (§1).
+- **Schema fidelity.** The first document said `status` was `integer | string` (web JSON defaults)
+  and that `field` was required. `KeyloopProblem.Status` now uses strict number handling, and
+  `FieldError.Field` defaults to `null`. T7-04 asserts both.
+- **Test category.** T7-01 to T7-05 are `Category=Unit`: they read a file, or start the app with a
+  fake reference-data reader and a host that is never contacted, as `CompositionTests` do. They
+  also run under `VERIFY_SKIP_INTEGRATION=1`.
+- **T7-06 without stopping Docker.** Other stacks on the machine use Docker, and port 5432 is
+  taken by an unrelated database. Instead the build ran in a container with no network.
+- **The `Idempotency-Key` schema is `string`, not `format: uuid`**, because the quoted Structured
+  Field form (contract §2.1) isn't a bare UUID.
+
+### Independent review (fresh subagent, 2026-11-30)
+
+Approved, with no blocking or should-fix findings. The reviewer re-ran `verify.sh` (530 passed),
+the T7-07 mutation, a Development build and a container `--target build`. Nits:
+1. The `verify.sh` step 6 comment overstated it: an up-to-date build doesn't regenerate the
+   document. **Fixed:** the comment now says so, and that T7-05 catches a hand-edited file.
+2. The document leaves out facts that JSON Schema could carry but contract §8 doesn't require:
+   `Location` on `201`, `Retry-After` on `503`, `additionalProperties: false` on the request,
+   `format` on response IDs and times, the `status` enum. **Open:** a possible follow-up,
+   for the human to decide.
+3. The tag (`AppointmentEndpoints`) and title (`Keyloop.Scheduler.Api | v1`) come from code
+   names. **Open:** cosmetic, a possible follow-up.
+
+### Outside T7: a flaky lock-wait test fixed in this PR
+
+The first CI run of PR #11 failed `Execute__StoredKeyFoundAfterALockWait__AnswersWithTheMeasuredWait(2)`.
+It measured 299.94 ms against a 300 ms lower bound. The flaw predates T7: the product measures
+lock wait with `Stopwatch`, while six Persistence tests used `Task.Delay(Hold)` as their lower bound,
+and `Task.Delay` can finish early. A probe measuring `Task.Delay(300 ms)` with `Stopwatch` found
+early finishes on macOS (2 of 200, shortest 299.49 ms) and in a Linux container (6 of 200,
+shortest 278.95 ms). `HeldTransaction.HoldAsync` now returns the hold as `Stopwatch` measured it,
+and the tests use that as their bound. Test-only change: after it, CI passed.

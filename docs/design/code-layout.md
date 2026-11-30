@@ -45,6 +45,16 @@
     framework's (§4). A request that has timed out is answered `500` even if its booking then
     finishes (§4).
   - The console log is JSON with scopes (§5).
+- **Revised 2026-11-30** (T7, implementation level: ADR 0008 is followed, and no architectural
+  semantics change):
+  - While the build writes the OpenAPI document, `Program` skips `AddDatabase` and turns off
+    `ValidateOnBuild`, so the Application services can be registered without their ports. No
+    stand-in ports are needed. Without this, a build run with `ASPNETCORE_ENVIRONMENT=Development`
+    fails (§3.4).
+  - The document has no `servers` entry. The framework would otherwise name the host of each
+    request, and the served document would then differ from the committed one.
+  - `KeyloopProblem.Status` uses strict number handling, and `FieldError.Field` defaults to `null`,
+    so the schema says what the API writes: an integer `status`, and an optional `field` (§3.4).
 
 This document covers Phase 3 item 5: how the four HLD components (`architecture.md` §2.2) and the
 migrator (ADR 0007) map to projects, namespaces and the interfaces between them. The Phase 4 tickets
@@ -194,7 +204,7 @@ it's marked as an interface or a static class.
 | `RequestTimeouts`, `ClientAbortedFeature` | `AddKeyloopRequestTimeouts(HttpOptions)`, `UseClientAbortedToken()`, `HttpContext.ClientAborted()` | The default timeout policy (`500`), and the request's token saved before `UseRequestTimeouts` replaces it |
 | `CreateAppointmentRequest` | `record CreateAppointmentRequest(Guid CustomerId, Guid VehicleId, Guid ServiceTypeId, Guid DealershipId, DateTimeOffset StartAt)` | Filled by the parser, after validation. Declared as the accepted body for OpenAPI (contract §8) |
 | `AppointmentResponse` | record matching contract §3.2, with `string` times formatted `yyyy-MM-ddTHH:mm:ssZ` | Built from `AppointmentView` |
-| `FieldError` | `record FieldError(string Code, string? Field)` | One `errors[]` entry |
+| `FieldError` | `record FieldError(string Code, string? Field = null)` | One `errors[]` entry. The default makes `field` optional in the OpenAPI schema, as it is on the wire (T7) |
 | `CreateAppointmentParser` | `static ParseResult Parse(ReadOnlySpan<byte> body, string? idempotencyKeyHeader)`; `ParseResult` = `Ok(CreateAppointmentCommand)` or `Invalid(IReadOnlyList<FieldError> Errors, string? IdempotencyKey, Guid? DealershipId, Guid? ServiceTypeId, DateTimeOffset? StartAt)` | Contract §2.1–2.2, with errors sorted as §5.1 requires. Uses `Utf8JsonReader`, never model binding. `startAt` must match the RFC 3339 shape before .NET parses it: `TryParseExact` alone also takes `+0100` and `+1:00` |
 | `UuidText` | `static bool TryParse(string? text, out Guid value)` | The one spelling accepted, 8-4-4-4-12 in either case (contract §1): body IDs, the key and the path ID |
 | `IdempotencyKeyParser` | `static bool TryParse(string? header, out string normalisedKey)` | Quoted Structured Field string or bare UUID, any case, normalised to lowercase |
