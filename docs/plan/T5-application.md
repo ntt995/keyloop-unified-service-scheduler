@@ -140,6 +140,9 @@ transaction and statement 5 (zero); `LockRowMissingException`; a rethrown `Postg
 - [ ] If T4 still uses `AssemblyMarker`, which T5 removed, point it at `BookingService`.
 - [ ] Run the full `scripts/verify.sh`, with Docker and without `VERIFY_SKIP_INTEGRATION`: exit 0,
       no skipped tests.
+- [ ] Human decision: does "telemetry can't change the result" cover Persistence's own log calls?
+      In a T5 review probe on `9b783ba` (2026-11-30), an `ILogger` that throws turned a lock
+      timeout from `Busy` into an `AggregateException`.
 - [ ] Run `project-code-review` on the integration changes: no blocking findings.
 - [ ] Remove the warning at the top of this file.
 
@@ -151,9 +154,7 @@ The matching changes are in [T6](T6-api.md): the registrations, the client-only 
 ### Mutation checks (2026-11-30)
 
 Each change was applied on its own to the code, that project's tests (Application or Api) were run,
-and the file was restored. Every one made at least one test fail. All 20 were run again after the
-2026-11-30 changes. A first run showed that setting `LockWait` to `null` before the transaction did
-nothing, so that line was removed.
+and the file was restored. Every one made at least one test fail.
 
 | Mutation | Failing tests include |
 |---|---|
@@ -176,6 +177,10 @@ nothing, so that line was removed.
 | Sink failure swallowed silently | T5-20, T5-21 |
 | Plain type registrations in `Program` | T5-23 |
 | Services not registered, or registered as transient | T5-22 |
+| `LockWait` not set to `null` before the transaction | T5-27 |
+| The result's lock wait kept only if mapping succeeds | T5-26 |
+| The standard-error fallback not guarded | T5-24, T5-25 |
+| A DI package added to Application | T1-02 (its forbidden prefix is now `Microsoft.Extensions`) |
 
 ## Workflow
 
@@ -260,6 +265,10 @@ the `FakeClock` baseline from the [shared conventions](README.md#shared-test-con
 | T5-21 | The sink throws after a transaction failure → the transaction's exception propagates | AC 10 | The sink's exception replaces it |
 | T5-22 | `Api.Tests`: `Program` with fake ports resolves both services as singletons | AC 11 | Not registered |
 | T5-23 | `Api.Tests`: `Program` starts in Development with no ports registered | AC 11 | Plain registrations fail build-time validation |
+| T5-24 | The sink throws, and writing to standard error throws too → still `Created` | AC 10 | The fallback's exception replaces the result |
+| T5-25 | The sink throws an exception whose `ToString` throws → still `Created` | AC 10 | Formatting the report replaces the result |
+| T5-26 | The result can't be mapped (undefined reason) → `Error` with the result's `LockWait` | AC 9 | Zero recorded after the transaction ran |
+| T5-27 | The transaction returns no result → recorded `LockWait` is `null` | AC 9 | Zero recorded after the transaction ran |
 
 ## Steps
 

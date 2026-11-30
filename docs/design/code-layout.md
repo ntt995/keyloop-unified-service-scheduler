@@ -87,8 +87,9 @@ An architecture test in `Domain.Tests` (T1) enforces the first two rows by readi
 `Assembly.GetReferencedAssemblies()`, with no extra package.
 
 **DI types.** Application has none, so the Api registers its services (§3.4). Persistence's
-`AddPersistence` uses `IServiceCollection`, and its booking transaction uses `ILogger`. Both come
-from the `Microsoft.Extensions.*.Abstractions` packages that Npgsql 10.0.4 depends on, so
+`AddPersistence` uses `IServiceCollection`, and its booking transaction uses `ILogger`. Npgsql
+10.0.4 depends on `Microsoft.Extensions.Logging.Abstractions`, which depends on
+`Microsoft.Extensions.DependencyInjection.Abstractions`, so
 Persistence declares no package beyond its row and doesn't reference ASP.NET Core (checked on a
 build of T4 commit `339b682`, 2026-11-30; `9b783ba` changed no project file or registration). If an Npgsql upgrade dropped them, Persistence would stop compiling.
 No architecture test covers the Persistence row.
@@ -221,10 +222,14 @@ recording `IBookingOutcomeSink` (Application.Tests).
 - **Client disconnect:** if `clientAborted` is cancelled and an `OperationCanceledException` ends the
   call before the transaction starts, Application records `Cancelled` instead of `Error` and
   rethrows. The Api's request timeout cancels the request's token but not `clientAborted`, so it
-  stays `Error`.
+  stays `Error`. The tokens are read when the failure surfaces, not when it started: if the client
+  also disconnects while a timed-out read is still unwinding, it's recorded as `Cancelled`.
 - **A failing outcome sink:** `BookingService` catches what `Record` throws and writes it to standard
   error, which doesn't depend on the logging pipeline. The booking's result, or its own exception,
-  is unchanged. The outcome event is lost.
+  is unchanged. The outcome event is lost. If that fallback fails too (formatting the exception, or
+  writing to standard error), it's ignored without a report: the one exception to the AGENTS.md §6
+  rule against silent swallowing, because throwing would change the result. The Api guards its own
+  `ValidationFailed` call the same way (T6).
 - **Lock wait of a failed transaction:** Application catches the transaction's exception only to read
   `FailedTransactionLockWait`, then rethrows it unchanged.
 

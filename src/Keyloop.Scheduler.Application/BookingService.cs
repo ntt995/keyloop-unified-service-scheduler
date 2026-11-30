@@ -86,6 +86,9 @@ public sealed class BookingService(
             var request = new BookingTransactionRequest(
                 command, references.ServiceType!, interval!.Value, fingerprint, resources, Guid.CreateVersion7());
 
+            // From here the lock may have been asked for, so zero would be a claim. The wait is
+            // unknown until the transaction reports it.
+            facts = facts with { LockWait = null };
             transactionStarted = true;
             BookingTransactionResult result;
             try
@@ -94,13 +97,13 @@ public sealed class BookingService(
             }
             catch (Exception failure)
             {
-                // The lock may have been asked for, so the wait is what the failure carries, or
-                // unknown. It's never assumed to be zero.
                 facts = facts with { LockWait = FailedTransactionLockWait.Find(failure) };
                 throw;
             }
 
-            (var outcome, facts) = Decide(result, facts with { LockWait = result.LockWait });
+            // Kept before mapping the result, so that a failure there still reports the wait.
+            facts = facts with { LockWait = result.LockWait };
+            (var outcome, facts) = Decide(result, facts);
             return outcome;
         }
         // The client gave up during a read. The transaction takes no token, so a cancellation from
@@ -126,10 +129,23 @@ public sealed class BookingService(
         }
         catch (Exception sinkFailure)
         {
-            // Not swallowed. Application has no logger (code-layout §2), and standard error doesn't
-            // depend on the logging pipeline, which may be what failed. The facts hold no personal data.
+            ReportToStandardError(facts, sinkFailure);
+        }
+    }
+
+    // Application has no logger (code-layout §2), and standard error doesn't depend on the logging
+    // pipeline, which may be what failed. The facts hold no personal data.
+    private static void ReportToStandardError(BookingOutcomeFacts facts, Exception sinkFailure)
+    {
+        try
+        {
             Console.Error.WriteLine(
                 $"Booking outcome {facts.Outcome} for idempotency key {facts.IdempotencyKey} was not recorded: {sinkFailure}");
+        }
+        catch (Exception)
+        {
+            // The one silent catch, an exception to AGENTS.md §6 (code-layout §4): the sink and the
+            // fallback have both failed. Throwing would replace the booking's result.
         }
     }
 

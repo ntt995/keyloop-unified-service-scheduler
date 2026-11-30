@@ -89,7 +89,8 @@ errors go through one writer so none can leak internals (NFR-6).
   2. Read the body (`[RequestSizeLimit(16384)]`; over that, the framework's `413`, contract §1).
   3. `CreateAppointmentParser.Parse(body, header)`. If invalid → `400 VALIDATION_FAILED`, and
      record `ValidationFailed` through `IBookingOutcomeSink` (unparsed facts `null`, no reasons,
-     `LockWait` zero).
+     `LockWait` zero). `BookingService` guards only its own `Record` call, so this one needs the same
+     guard: a sink that throws leaves the `400` unchanged and is reported to standard error.
   4. `BookingService.CreateAsync(command, ctx.RequestAborted, clientAborted)`.
   5. Map the outcome with a single `switch`:
      - `Created` → `201` with `Location: /appointments/{id}`;
@@ -195,6 +196,7 @@ sequenceDiagram
     `ValidationFailed` goes through `IBookingOutcomeSink`, so there is one event path. (V-43, NFR-7)
 12. A client disconnect during a read is recorded as `Cancelled`; the request timeout is recorded as
     `Error`. (code-layout §4)
+13. A failing sink doesn't change the response to an invalid request. (code-layout §4)
 
 ## Test cases
 
@@ -230,7 +232,8 @@ from `TestData.AddCustomerWithVehicleAsync`.
 | T6-16 | Factory with `LockTimeoutMs` absent / `0` / `10000` (= command), or `Http:RequestTimeoutSeconds=5` (< command 10) → host start throws `OptionsValidationException` | AC 8, V-14 | Optional or unordered timeouts |
 | T6-17 | Isolated DB where one dealership's `time_zone = 'Mars/Olympus'` → host start fails; the message contains that dealership's ID | AC 8, V-27 | Bad zone misjudges hours at runtime |
 | T6-18 | `Persistence:LockTimeoutMs=500`, `Persistence:CommandTimeoutSeconds=1`, `Http:RequestTimeoutSeconds=2` (order holds), fake `IReferenceDataReader` that waits 5 s on its token → `500 INTERNAL_ERROR` problem after about 2 s, not `504`; one outcome event, `Outcome=Error` | AC 10, AC 12 | Default timeout response; a server timeout recorded as `Cancelled` |
-| T6-19 | Same fake reader, default timeouts; the client cancels the POST while the read waits → one outcome event, `Outcome=Cancelled`, Information | AC 12 | No client-only token passed as `clientAborted` |
+| T6-45 | Same fake reader, default timeouts; the client cancels the POST while the read waits → one outcome event, `Outcome=Cancelled`, Information | AC 12 | No client-only token passed as `clientAborted` |
+| T6-46 | An invalid POST with a sink that throws → still `400 VALIDATION_FAILED`; standard error names the failure | AC 13 | The sink's exception turns the `400` into a `500` |
 
 **Acceptance examples and contract §4 rows**
 
@@ -276,7 +279,7 @@ T6-40 to T6-43 build `LoggingBookingOutcomeSink` over a `LoggerFactory` with
 - [ ] **Parser:** write T6-01 to T6-10 and T6-15, run (fail), implement both parsers, run (pass). Commit `USC: T6a request parser`.
 - [ ] **Outcome log adapter:** write T6-40 to T6-43, run (fail), implement `BookingLog` and `LoggingBookingOutcomeSink`, register it, run (pass). Commit `USC: T6b outcome log adapter`.
 - [ ] **Problems:** write `ProblemCatalogue`, `KeyloopProblem` and `ProblemWriter`; the exception handler and status-code pages; T6-11 to T6-13. Commit `USC: T6c problem details`.
-- [ ] **Startup:** write T6-16 to T6-19, run (fail), implement options validation, `TimeZoneStartupCheck` and request timeouts, run (pass). Commit `USC: T6d startup checks and timeouts`.
+- [ ] **Startup:** write T6-16 to T6-18, T6-45 and T6-46, run (fail), implement options validation, `TimeZoneStartupCheck` and request timeouts, run (pass). Commit `USC: T6d startup checks and timeouts`.
 - [ ] **Endpoints and acceptance:** write `KeyloopApiFactory`; write T6-19 to T6-39 and T6-44, run (fail), implement `AppointmentEndpoints` and the response mapping, run (pass). Commit `USC: T6e endpoints and acceptance tests`.
 - [ ] Run `scripts/verify.sh`: exit 0.
 - [ ] Settle the contract assumptions: record the observed `traceId` format (V-45) and the no-offset parse result (V-44) in the report.

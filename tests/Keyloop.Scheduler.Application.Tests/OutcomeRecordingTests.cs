@@ -108,6 +108,34 @@ public class OutcomeRecordingTests
         Assert.Equal(BookingOutcomeKind.Confirmed, Assert.Single(harness.Outcomes.Records).Outcome);
     }
 
+    [Fact]
+    // T5-26: the transaction reported its wait, so a failure while mapping the result keeps it.
+    public async Task Create__ResultCannotBeMapped__RecordsTheResultsLockWait()
+    {
+        var harness = new BookingHarness();
+        Script(harness, new BookingTransactionResult.Unavailable([(AvailabilityReason)99], TestBookings.LockWait));
+
+        var failure = await Record.ExceptionAsync(() => harness.CreateAsync(TestBookings.Command()));
+
+        Assert.NotNull(failure);
+        var facts = Assert.Single(harness.Outcomes.Records);
+        Assert.Equal(BookingOutcomeKind.Error, facts.Outcome);
+        Assert.Equal(TestBookings.LockWait, facts.LockWait);
+    }
+
+    [Fact]
+    // T5-27: a broken port that returns nothing ran, perhaps under the lock, and reported no wait.
+    public async Task Create__TransactionReturnsNoResult__RecordsTheLockWaitAsUnknown()
+    {
+        var harness = new BookingHarness();
+        Script(harness, null!);
+
+        var failure = await Record.ExceptionAsync(() => harness.CreateAsync(TestBookings.Command()));
+
+        Assert.NotNull(failure);
+        Assert.Null(Assert.Single(harness.Outcomes.Records).LockWait);
+    }
+
     public static TheoryData<string> Scenarios() => new(
         "Confirmed",
         "Replayed at the lookup",
