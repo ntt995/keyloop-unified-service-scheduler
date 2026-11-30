@@ -98,7 +98,8 @@ catch PostgresException e:
 - **Options validation:**
   - `LockTimeoutMs` is required and > 0;
   - `LockTimeoutMs < CommandTimeoutSeconds × 1000`;
-  - `MaxPoolSize` > 0.
+  - `MaxPoolSize` > 0;
+  - `ConnectTimeoutSeconds` > 0.
 
   It runs through `ValidateOnStart`. The HTTP-timeout comparison is added in T6.
 

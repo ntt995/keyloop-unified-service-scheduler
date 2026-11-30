@@ -141,7 +141,7 @@ it's marked as an interface or a static class.
 
 | Type | Signature | Notes |
 |---|---|---|
-| `PersistenceOptions` | `ConnectionString` (string, required), `LockTimeoutMs` (int, required, > 0), `CommandTimeoutSeconds` (int, default 10), `MaxPoolSize` (int, default 80), `ConnectTimeoutSeconds` (int, default 5) | Config section `Persistence`, bound by the Api. Values are from data-model §10.2. Checked by `AddPersistence` |
+| `PersistenceOptions` | `ConnectionString` (string, required), `LockTimeoutMs` (int, required, > 0), `CommandTimeoutSeconds` (int, default 10), `MaxPoolSize` (int, default 80), `ConnectTimeoutSeconds` (int, default 5, > 0) | Config section `Persistence`, bound by the Api. Values are from data-model §10.2. Checked by `AddPersistence` |
 | `PersistenceServiceCollectionExtensions` | `static IServiceCollection AddPersistence(this IServiceCollection services, PersistenceOptions options)` | Throws `InvalidOperationException`, without the connection string, if the options are not valid. Registers the options, one `NpgsqlDataSource` (pool and timeouts applied through `NpgsqlConnectionStringBuilder`) and the three port implementations. The host provides logging |
 | `AppointmentReader`, `ReferenceDataReader` | implement `IAppointmentReader`, `IReferenceDataReader` | Statements 1–3, fetch by ID |
 | `BookingTransaction` | implements `IBookingTransaction` | Statements 4–10 in **one method** (ADR 0007 rules 1–6) |

@@ -72,6 +72,16 @@ public class PersistenceOptionsTests
     }
 
     [Theory]
+    // data-model §10.2: the values are checked at start-up. Npgsql itself accepts 0.
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Options__ConnectTimeoutNotPositive__Error(int connectTimeoutSeconds)
+    {
+        AssertSingleError(
+            Valid() with { ConnectTimeoutSeconds = connectTimeoutSeconds }, "ConnectTimeoutSeconds");
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("   ")]
     public void Options__NoConnectionString__Error(string connectionString)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Keyloop.Scheduler.Application;
 using Keyloop.Scheduler.Domain;
 using Keyloop.Scheduler.TestSupport;
@@ -154,6 +155,27 @@ public sealed class BookingFailedRollbackTests(PostgresFixture fixture) : IAsync
         Assert.Equal(0, network.RefusedConnections);
         AssertLookupFailure(Assert.Single(PersistenceLogs(harness)), "23P01", "appointment_vehicle_no_overlap");
         Assert.Equal(0, await PgActivity.CountIdleInTransactionAsync(App));
+    }
+
+    [Fact]
+    // The reported wait is for the lock only, even when what follows the timeout is slow.
+    public async Task Execute__SlowRollbackAfterALockTimeout__LockWaitLeavesTheRollbackOut()
+    {
+        var rollbackDelay = TimeSpan.FromSeconds(1);
+        await using var network = new FaultyNetwork(App);
+        await using var harness = new BookingHarness(network.ConnectionString, lockTimeoutMs: 500);
+        var request = await harness.RequestAsync();
+        network.DelayAt(Rollback, rollbackDelay);
+        await using var holder = await HeldTransaction.BeginAsync(Owner);
+        await holder.LockDealershipAsync(SeedIds.D1);
+
+        var clock = Stopwatch.StartNew();
+        var result = await harness.ExecuteAsync(request);
+        var took = clock.Elapsed;
+
+        var busy = Assert.IsType<BookingTransactionResult.Busy>(result);
+        Assert.True(took >= rollbackDelay + TimeSpan.FromMilliseconds(450), $"The rollback wasn't slow: {took}.");
+        Assert.InRange(busy.LockWait, TimeSpan.FromMilliseconds(450), TimeSpan.FromMilliseconds(1200));
     }
 
     // A second session whose commit makes the booking's insert fail.

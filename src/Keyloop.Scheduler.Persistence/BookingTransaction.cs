@@ -112,6 +112,9 @@ internal sealed class BookingTransaction(
         }
         catch (PostgresException error)
         {
+            // If statement 6 timed out, the lock wait ends here, not after the rollback.
+            waiting.Stop();
+
             // Rolled back before anything else is done with the error (ADR 0007 rule 2b).
             var rolledBack = await TryRollbackAsync(transaction, command.DealershipId, error);
             var outcome = await OutcomeOfDatabaseErrorAsync(connection, request, error, rolledBack, waiting.Elapsed);

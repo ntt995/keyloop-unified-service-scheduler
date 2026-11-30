@@ -44,6 +44,12 @@ public sealed record PersistenceOptions
             errors.Add("MaxPoolSize must be greater than 0.");
         }
 
+        // Npgsql itself accepts 0.
+        if (ConnectTimeoutSeconds <= 0)
+        {
+            errors.Add("ConnectTimeoutSeconds must be greater than 0.");
+        }
+
         return errors;
     }
 }
