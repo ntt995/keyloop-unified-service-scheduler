@@ -52,6 +52,17 @@ public class OpeningHoursRuleTests
     }
 
     [Fact]
+    // data-model §9. 2027-01-12 is a Tuesday, so Monday's window is the caller's mistake. It must not
+    // be judged, or reported to the user as outside opening hours.
+    public void IsWithin__WindowForAnotherDay__Throws()
+    {
+        var error = Assert.Throws<ArgumentException>(
+            () => IsWithin("2027-01-12T10:00:00Z", OilChange, Monday));
+
+        Assert.Equal("dayWindow", error.ParamName);
+    }
+
+    [Fact]
     // T3-09. Both local clock readings are inside the window, so only the date check can reject this.
     public void IsWithin__CrossesLocalMidnight__IsFalse()
     {

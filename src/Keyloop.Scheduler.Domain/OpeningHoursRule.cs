@@ -18,6 +18,12 @@ public static class OpeningHoursRule
             return false;
         }
 
+        // A window for another day is a caller bug. Judging it would give a plausible wrong answer.
+        if (dayWindow.IsoDayOfWeek != LocalIsoDayOfWeek(interval.StartUtc, zone))
+        {
+            throw new ArgumentException("The window isn't for the interval's local start day.", nameof(dayWindow));
+        }
+
         var localStart = TimeZoneInfo.ConvertTimeFromUtc(interval.StartUtc, zone);
         var localEnd = TimeZoneInfo.ConvertTimeFromUtc(interval.EndUtc, zone);
 

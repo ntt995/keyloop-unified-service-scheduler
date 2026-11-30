@@ -76,6 +76,16 @@ public class AllocationTests
     }
 
     [Fact]
+    // AC-9. B2 and T2 are free here, but the vehicle is already in B1: free resources don't allow it.
+    public void Pick__VehicleBusyHereWithABayAndTechnicianFree__ReportsOnlyTheVehicle()
+    {
+        var result = Allocation.Pick(
+            Bays, OilChangeTechnicians, [Busy(B1, T1, RequestedVehicle)], RequestedVehicle);
+
+        AssertNotAvailable(result, VehicleAlreadyBooked);
+    }
+
+    [Fact]
     // T3-25 (FR-4)
     public void Pick__NothingFreeAndVehicleBusy__ReportsEveryReasonInCatalogueOrder()
     {
