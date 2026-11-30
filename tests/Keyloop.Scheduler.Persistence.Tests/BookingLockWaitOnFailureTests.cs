@@ -11,8 +11,9 @@ using static Keyloop.Scheduler.Persistence.Tests.BookingHarness;
 namespace Keyloop.Scheduler.Persistence.Tests;
 
 // A transaction that throws has no result to carry its lock wait, so the exception does
-// (code-layout §3.2, T4/T5 gate I-G). Where a test holds a lock for a set time, that time is what's
-// being measured: it starts once PostgreSQL says the booking is blocked, so the wait is at least it.
+// (code-layout §3.2, T4/T5 gate I-G). Where a test holds a lock, the hold starts once PostgreSQL
+// says the booking is blocked, so the wait is at least the hold as HeldTransaction.HoldAsync timed
+// it, on the product's clock. It may be a little less than the duration asked for.
 [Trait("Category", "Integration")]
 public sealed class BookingLockWaitOnFailureTests(PostgresFixture fixture) : IAsyncLifetime
 {
@@ -66,7 +67,7 @@ public sealed class BookingLockWaitOnFailureTests(PostgresFixture fixture) : IAs
         await holder.LockDealershipAsync(SeedIds.D1);
         var booking = harness.ExecuteAsync(request);
         await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
-        await Task.Delay(Hold, Cancellation);
+        var held = await HeldTransaction.HoldAsync(Hold);
 
         await using (var killer = new NpgsqlConnection(App))
         {
@@ -79,7 +80,7 @@ public sealed class BookingLockWaitOnFailureTests(PostgresFixture fixture) : IAs
 
         var failure = await Assert.ThrowsAsync<PostgresException>(() => booking);
 
-        Assert.InRange(FailedTransactionLockWait.Find(failure) ?? TimeSpan.Zero, Hold, Ceiling);
+        Assert.InRange(FailedTransactionLockWait.Find(failure) ?? TimeSpan.Zero, held, Ceiling);
     }
 
     [Fact]
@@ -94,14 +95,14 @@ public sealed class BookingLockWaitOnFailureTests(PostgresFixture fixture) : IAs
         await holder.LockDealershipAsync(SeedIds.D1);
         var booking = harness.ExecuteAsync(request);
         await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
-        await Task.Delay(Hold, Cancellation);
+        var held = await HeldTransaction.HoldAsync(Hold);
         await holder.CommitAsync();
 
         var failure = await Assert.ThrowsAnyAsync<Exception>(() => booking);
 
         Assert.Equal(1, network.Cuts);
         Assert.IsNotType<PostgresException>(failure);
-        Assert.InRange(FailedTransactionLockWait.Find(failure) ?? TimeSpan.Zero, Hold, Ceiling);
+        Assert.InRange(FailedTransactionLockWait.Find(failure) ?? TimeSpan.Zero, held, Ceiling);
     }
 
     [Fact]
@@ -119,14 +120,14 @@ public sealed class BookingLockWaitOnFailureTests(PostgresFixture fixture) : IAs
         await holder.LockDealershipAsync(SeedIds.D1);
         var booking = harness.ExecuteAsync(request);
         await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
-        await Task.Delay(Hold, Cancellation);
+        var held = await HeldTransaction.HoldAsync(Hold);
         await holder.CommitAsync();
         await Task.Delay(laterWait, Cancellation);
         await skipper.CommitAsync();
 
         var failure = await Assert.ThrowsAsync<LockProtocolViolationException>(() => booking);
 
-        Assert.InRange(FailedTransactionLockWait.Find(failure) ?? TimeSpan.Zero, Hold, laterWait);
+        Assert.InRange(FailedTransactionLockWait.Find(failure) ?? TimeSpan.Zero, held, laterWait);
     }
 
     [Fact]

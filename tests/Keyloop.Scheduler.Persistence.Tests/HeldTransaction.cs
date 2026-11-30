@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Keyloop.Scheduler.TestSupport;
 using Npgsql;
 using Xunit;
@@ -54,6 +55,19 @@ internal sealed class HeldTransaction : IAsyncDisposable
     }
 
     public Task CommitAsync() => _transaction.CommitAsync(Cancellation);
+
+    /// <summary>
+    /// Keeps this transaction open for about <paramref name="duration"/> and returns how long that
+    /// really was. The time comes from <see cref="Stopwatch"/>, the clock that measures the booking's
+    /// lock wait. <c>Task.Delay</c> runs on a coarser timer and can finish a little early (CI saw
+    /// 299.94 ms for 300 ms), so a lock wait is bounded below by this value, not by the duration.
+    /// </summary>
+    public static async Task<TimeSpan> HoldAsync(TimeSpan duration)
+    {
+        var held = Stopwatch.StartNew();
+        await Task.Delay(duration, Cancellation);
+        return held.Elapsed;
+    }
 
     public async ValueTask DisposeAsync()
     {
