@@ -37,7 +37,7 @@ deadline=$((SECONDS + API_WAIT_SECONDS))
 until [[ "$(curl -s --max-time 5 "$probe" || true)" == *APPOINTMENT_NOT_FOUND* ]]; do
   if ((SECONDS >= deadline)); then
     echo "FAIL: no working API at $BASE_URL. Start it with: docker compose up -d --build" >&2
-    echo "      If the api container is running but not answering: docker compose restart api" >&2
+    echo "      If it still fails: docker compose ps -a, then docker compose logs api" >&2
     exit 1
   fi
   sleep 1
