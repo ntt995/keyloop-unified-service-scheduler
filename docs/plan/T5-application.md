@@ -1,7 +1,7 @@
 # T5 — Application: booking orchestration and outcome reporting
 
-- **Status:** Built against T4 placeholders; not done until the
-  [integration gate](#integration-gate-required-after-merging-t4) passes ·
+- **Status:** T4 merged; not done while the
+  [integration gate](#integration-gate-required-after-merging-t4) has open items ·
   **Depends on:** T3 (rules), T4 (ports and DTOs) · **Touches:**
   `src/Keyloop.Scheduler.Application`, `tests/Keyloop.Scheduler.Application.Tests`,
   `src/Keyloop.Scheduler.Api/Program.cs`, `tests/Keyloop.Scheduler.Api.Tests`
@@ -9,10 +9,6 @@
   §7; [`api-contract.md`](../design/api-contract.md) §2.3, §4 ("Cancellation in the booking path");
   [`code-layout.md`](../design/code-layout.md) §3.2, §4, §5; ADR
   [0003](../adr/0003-http-json-api-with-idempotency-keys.md) Verification
-
-> **⚠ T4 integration pending.** T5 was started before T4 landed (human instruction, 2026-11-30). It's
-> tested only against fake ports. See the
-> [integration gate](#integration-gate-required-after-merging-t4).
 
 ## Goal and why
 
@@ -78,78 +74,85 @@ standard error and the caller still gets the booking's result or its own excepti
 box in the [checklist](#checklist) must be ticked, with the full verification suite green, before T5
 is done or T6 starts. A clean build alone doesn't pass it.
 
-### What T5 borrows from T4
-
-All of it is in one file, `src/Keyloop.Scheduler.Application/T4PortsPlaceholder.cs`. The types are
-transcribed from [`code-layout.md`](../design/code-layout.md) §3.2.
-
-| Borrowed type | Used by T5 in |
-|---|---|
-| `IAppointmentReader` | `BookingService` (replay lookup), `AppointmentQueries` |
-| `IReferenceDataReader` | `BookingService` (`LoadAsync`, `GetOpeningHoursAsync`, `LoadResourcesAsync`) |
-| `IBookingTransaction` | `BookingService` |
-| `CreateAppointmentCommand`, `AppointmentView`, `ServiceTypeRef`, `ResourceRef`, `StoredBooking` | `BookingService`, `BookingOutcome`, test fakes |
-| `ServiceTypeFacts`, `DealershipFacts`, `BookingReferenceData`, `BookingResources` | `BookingService`, test fakes |
-| `BookingTransactionRequest`, `BookingTransactionResult` | `BookingService`, test fakes |
+T4 was merged from `main` (`0107d37`) on 2026-11-30. T5 had been built against a placeholder copy of
+T4's ports, `T4PortsPlaceholder.cs`, which was deleted in the merge.
 
 ### What the compiler can't check
 
-T5's fakes **assume** the behaviour below. A matching signature doesn't prove any of it, so check
-each row against T4's code and tests.
+T5's fakes **assume** the behaviour below, and a matching signature doesn't prove any of it. Each
+row names the Persistence integration tests that do. "Service" means
+`BookingServiceIntegrationTests`, which runs the real `BookingService` over the real adapters, and
+"LockWaitOnFailure" means `BookingLockWaitOnFailureTests`.
 
-| # | T5 relies on | If it's wrong |
-|---|---|---|
-| I-A | `FindByIdempotencyKeyAsync` returns `null` for an unknown key, and `Fingerprint` is the stored `request.Fingerprint`, byte for byte | A replay is reported as `KeyReused` |
-| I-B | `LoadAsync` returns a `null` `ServiceType` or `Dealership` for an unknown ID, and doesn't throw | `500` instead of `BOOKING_REJECTED` |
-| I-C | `GetOpeningHoursAsync` returns `null` for a closed day. Otherwise the row's `IsoDayOfWeek` is the day requested | `OpeningHoursRule.IsWithin` throws `ArgumentException` |
-| I-D | `AppointmentView` times have `DateTimeKind.Utc` | Wrong `EndAtUtc` in the outcome log and the response |
-| I-E | `ExecuteAsync` returns every expected outcome as a value and throws only for unexpected failures. `LockWait` is the measured wait | Wrong `Outcome` or `LockWaitMs` in the log |
-| I-F | The inserted row's ID is `request.NewAppointmentId` | `Confirmed` returns an ID that isn't stored |
-| I-G | Whatever `ExecuteAsync` throws carries `FailedTransactionLockWait` (code-layout §3.2): the measured wait once statement 6 was sent, the wait so far if statement 6 itself failed, and zero if it failed before that. **T4 at `9b783ba` doesn't do this yet** | `LockWaitMs` is `null` for every failed transaction |
-| I-H | A reader whose token is cancelled throws `OperationCanceledException` | A client disconnect is recorded as `Error` |
+| # | T5 relies on | If it's wrong | Proved by |
+|---|---|---|---|
+| I-A | `FindByIdempotencyKeyAsync` returns `null` for an unknown key, and `Fingerprint` is the stored `request.Fingerprint`, byte for byte | A replay is reported as `KeyReused` | T4-02 (`ReaderTests`), T4-06; Service: booked, retried, key reused |
+| I-B | `LoadAsync` returns a `null` `ServiceType` or `Dealership` for an unknown ID, and doesn't throw | `500` instead of `BOOKING_REJECTED` | T4-03; Service: unknown service type and dealership |
+| I-C | `GetOpeningHoursAsync` returns `null` for a closed day. Otherwise the row's `IsoDayOfWeek` is the day requested | `OpeningHoursRule.IsWithin` throws `ArgumentException` | T4-04; Service: closed day |
+| I-D | `AppointmentView` times have `DateTimeKind.Utc` | Wrong `EndAtUtc` in the outcome log and the response | T4-01 (fetch); Service: booked, retried, key reused (new, replayed and fetched views) |
+| I-E | `ExecuteAsync` returns every expected outcome as a value and throws only for unexpected failures. `LockWait` is the measured wait | Wrong `Outcome` or `LockWaitMs` in the log | T4-06 to T4-08, T4-12, `Execute__SlowRollbackAfterALockTimeout__LockWaitLeavesTheRollbackOut`; Service: waited for the lock |
+| I-F | The inserted row's ID is `request.NewAppointmentId` | `Confirmed` returns an ID that isn't stored | T4-06; Service: booked, retried, key reused |
+| I-G | Whatever `ExecuteAsync` throws carries `FailedTransactionLockWait` (code-layout §3.2): the measured wait once statement 6 was sent, the wait so far if statement 6 itself failed, and zero if it failed before that | `LockWaitMs` is `null` for every failed transaction | LockWaitOnFailure; T4-18, T4-24 and `Execute__RollbackAndNewConnectionBothFail__...`; Service: session ended during the lock wait |
+| I-H | A reader whose token is cancelled throws `OperationCanceledException` | A client disconnect is recorded as `Error` | Service: the five blocked reads, and a disconnect recorded as `Cancelled` |
 
-I-G needs a Persistence change, because only Persistence measures the wait. It covers every path
-out of `BookingTransaction.ExecuteAsync` that throws: opening the connection, beginning the
-transaction and statement 5 (zero); `LockRowMissingException`; a rethrown `PostgresException`;
-`LockProtocolViolationException`; `UnexpectedInsertConflictException`; and any other exception.
+T4 didn't attach the lock wait (I-G), so the integration added it. One outer `try`/`catch` in
+`BookingTransaction.ExecuteAsync` attaches it to whatever the method throws, and every inner
+`catch` stops the stopwatch before the rollback. The transaction is still one method (ADR 0007
+rule 5). No test triggers `UnexpectedInsertConflictException` against the database; it leaves
+through the same outer `catch`.
 
 ### Checklist
 
-- [ ] Merge T4. A dry run against `9b783ba` (2026-11-30) conflicted in two places, and both keep
-      both sides: the two "Revised 2026-11-30" bullets in the code-layout header, and the T6
-      composition bullet, which takes T5's text with T4's `AddPersistence(options)` and its binding
-      sentence.
-- [ ] Delete `T4PortsPlaceholder.cs` and keep T4's declarations. Delete it even if
-      the build passes: types declared in another namespace don't collide with it.
-- [ ] Fix any compile errors in `BookingService`, `AppointmentQueries`,
-      `Application.Tests/Fakes/` and `Api.Tests/CompositionTests.cs`. If a signature differs from
-      code-layout §3.2, that document wins.
-- [ ] I-A: unknown key gives `null`; the stored fingerprint comes back byte for byte.
-- [ ] I-B: an unknown service type or dealership comes back as `null`.
-- [ ] I-C: a closed day gives `null`; otherwise the row is for the day requested.
-- [ ] I-D: appointment times have `DateTimeKind.Utc`.
-- [ ] I-E: expected outcomes are values, and `LockWait` is the measured wait.
-- [ ] I-F: the stored row's ID is `NewAppointmentId`.
-- [ ] I-G: add the attach calls to Persistence, test first, with an integration test that reads the
+- [x] Merge T4. The two conflicts kept both sides: the two "Revised 2026-11-30" bullets in the
+      code-layout header, and the T6 composition bullet, which takes T5's text with T4's
+      `AddPersistence(options)` and its binding sentence.
+- [x] Delete `T4PortsPlaceholder.cs` and keep T4's declarations. With the file still there, the
+      build failed on the duplicate names.
+- [x] Fix any compile errors in `BookingService`, `AppointmentQueries`,
+      `Application.Tests/Fakes/` and `Api.Tests/CompositionTests.cs`. There were none.
+- [x] I-A: unknown key gives `null`; the stored fingerprint comes back byte for byte.
+- [x] I-B: an unknown service type or dealership comes back as `null`.
+- [x] I-C: a closed day gives `null`; otherwise the row is for the day requested.
+- [x] I-D: appointment times have `DateTimeKind.Utc`.
+- [x] I-E: expected outcomes are values, and `LockWait` is the measured wait.
+- [x] I-F: the stored row's ID is `NewAppointmentId`.
+- [x] I-G: add the attach calls to Persistence, test first, with an integration test that reads the
       wait from the thrown exception, including one failure after a real lock wait.
-- [ ] I-H: an integration test cancels a reader that is blocked in the database.
-- [ ] For each of I-A to I-H, name the T4 or integration test that proves it. Reading the code
-      isn't enough.
-- [ ] Check that T4 didn't also declare a T5 type (`IBookingOutcomeSink`, `BookingOutcomeFacts`,
-      `BookingOutcomeKind`, `BookingOutcome`, `FailedTransactionLockWait`).
-- [ ] If T4 still uses `AssemblyMarker`, which T5 removed, point it at `BookingService`.
-- [ ] Run the full `scripts/verify.sh`, with Docker and without `VERIFY_SKIP_INTEGRATION`: exit 0,
+- [x] I-H: an integration test cancels a reader that is blocked in the database.
+- [x] For each of I-A to I-H, name the T4 or integration test that proves it (table above).
+- [x] Check that T4 didn't also declare a T5 type (`IBookingOutcomeSink`, `BookingOutcomeFacts`,
+      `BookingOutcomeKind`, `BookingOutcome`, `FailedTransactionLockWait`). It didn't.
+- [x] If T4 still uses `AssemblyMarker`, which T5 removed, point it at `BookingService`. It doesn't.
+- [x] Run the full `scripts/verify.sh`, with Docker and without `VERIFY_SKIP_INTEGRATION`: exit 0,
       no skipped tests.
 - [ ] Human decision: does "telemetry can't change the result" cover Persistence's own log calls?
       In a T5 review probe on `9b783ba` (2026-11-30), an `ILogger` that throws turned a lock
       timeout from `Busy` into an `AggregateException`.
 - [ ] Run `project-code-review` on the integration changes: no blocking findings.
-- [ ] Remove the warning at the top of this file.
+- [x] Remove the warning at the top of this file.
 
 ### For T6
 
 The matching changes are in [T6](T6-api.md): the registrations, the client-only token,
 `Cancelled` and an unknown lock wait.
+
+### Mutation checks at integration (2026-11-30)
+
+Each change was applied on its own to Persistence, `BookingServiceIntegrationTests` and
+`BookingLockWaitOnFailureTests` were run, and the file was restored. Every one made at least one
+test fail.
+
+| Mutation | Gate item |
+|---|---|
+| The stored fingerprint isn't returned as stored | I-A |
+| An unknown dealership throws | I-B |
+| A closed day returns another day's window | I-C |
+| Stored times lose their UTC kind | I-D |
+| The lock wait isn't measured | I-E |
+| The row is stored under another ID | I-F |
+| Nothing is attached to a thrown exception | I-G |
+| The stopwatch keeps running after the lock is granted | I-G |
+| Appointment reads, or reference reads, ignore the token | I-H |
 
 ### Mutation checks (2026-11-30)
 

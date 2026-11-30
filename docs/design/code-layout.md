@@ -96,7 +96,7 @@ An architecture test in `Domain.Tests` (T1) enforces the first two rows by readi
 10.0.4 depends on `Microsoft.Extensions.Logging.Abstractions`, which depends on
 `Microsoft.Extensions.DependencyInjection.Abstractions`, so
 Persistence declares no package beyond its row and doesn't reference ASP.NET Core (checked on a
-build of T4 commit `339b682`, 2026-11-30; `9b783ba` changed no project file or registration). If an Npgsql upgrade dropped them, Persistence would stop compiling.
+builds of T4 commit `339b682` and of T4 as merged, `0107d37`, 2026-11-30). If an Npgsql upgrade dropped them, Persistence would stop compiling.
 No architecture test covers the Persistence row.
 
 **Why Persistence owns the whole booking transaction.** ADR 0005 requires the lock, the under-lock
@@ -160,7 +160,7 @@ it's marked as an interface or a static class.
 | `PersistenceOptions` | `ConnectionString` (string, required), `LockTimeoutMs` (int, required, > 0), `CommandTimeoutSeconds` (int, default 10), `MaxPoolSize` (int, default 80), `ConnectTimeoutSeconds` (int, default 5, > 0) | Config section `Persistence`, bound by the Api. Values are from data-model §10.2. Checked by `AddPersistence` |
 | `PersistenceServiceCollectionExtensions` | `static IServiceCollection AddPersistence(this IServiceCollection services, PersistenceOptions options)` | Throws `InvalidOperationException`, without the connection string, if the options are not valid. Registers the options, one `NpgsqlDataSource` (pool and timeouts applied through `NpgsqlConnectionStringBuilder`) and the three port implementations. The host provides logging |
 | `AppointmentReader`, `ReferenceDataReader` | implement `IAppointmentReader`, `IReferenceDataReader` | Statements 1–3, fetch by ID |
-| `BookingTransaction` | implements `IBookingTransaction` | Statements 4–10 in **one method** (ADR 0007 rules 1–6) |
+| `BookingTransaction` | implements `IBookingTransaction` | Statements 4–10 in **one method** (ADR 0007 rules 1–6). Whatever it throws carries `FailedTransactionLockWait` (§3.2) |
 | `InsertErrorMapper` | `static InsertErrorKind Classify(PostgresException e)`; `static BookingTransactionResult? MapAfterRelookup(InsertErrorKind kind, StoredBooking? stored, byte[] requestFingerprint, TimeSpan lockWait)` | ADR 0007 rule 4 / data-model §6, in one place. Pure, so every row is unit-testable. `null` means "unexpected" (`23505` with the key not stored): the caller logs an error and throws `UnexpectedInsertConflictException` |
 | `InsertErrorKind` | `enum { IdempotencyKeyUnique, VehicleOverlap, BayOrTechnicianOverlap, LockTimeout, OtherConstraint, Unexpected }` | |
 | `LockProtocolViolationException`, `LockRowMissingException`, `UnexpectedInsertConflictException` | `sealed class … : Exception` | Thrown after rollback and logging. The Api maps them to `500` |

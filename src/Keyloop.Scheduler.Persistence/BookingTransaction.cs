@@ -18,116 +18,129 @@ internal sealed class BookingTransaction(
 {
     public async Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request)
     {
-        var command = request.Command;
-        await using var connection = await dataSource.OpenConnectionAsync(CancellationToken.None);
-        // Statement 4. Explicit, never the server's or the driver's default (ADR 0005 rule 1).
-        await using var transaction =
-            await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, CancellationToken.None);
-
-        // Runs while statement 6 waits. If that fails, it reads as the wait so far.
+        // Runs while statement 6 waits. If that fails, it reads as the wait so far, and before
+        // statement 6 it reads as zero. Every catch stops it before the rollback.
         var waiting = new Stopwatch();
         try
         {
-            // Statement 5, first, so that no wait in this transaction is unbounded.
-            await connection.ExecuteAsync(Sql.SetLockTimeout(options.LockTimeoutMs), transaction: transaction);
+            var command = request.Command;
+            await using var connection = await dataSource.OpenConnectionAsync(CancellationToken.None);
+            // Statement 4. Explicit, never the server's or the driver's default (ADR 0005 rule 1).
+            await using var transaction =
+                await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, CancellationToken.None);
 
-            // Statement 6, on its own (ADR 0005 rule 2).
-            waiting.Start();
             try
             {
-                // QuerySingleAsync, not ExecuteAsync, which succeeds with no row and would let the
-                // booking go on unlocked (data-model §10.1).
-                await connection.QuerySingleAsync<int>(
-                    Sql.LockDealership, new { command.DealershipId }, transaction);
-            }
-            catch (InvalidOperationException missing)
-            {
-                // The server hasn't aborted the transaction, so this rollback is required.
-                await TryRollbackAsync(transaction, command.DealershipId, missing);
-                BookingTransactionLog.LockRowMissing(logger, command.DealershipId, missing);
-                throw new LockRowMissingException(missing);
-            }
+                // Statement 5, first, so that no wait in this transaction is unbounded.
+                await connection.ExecuteAsync(Sql.SetLockTimeout(options.LockTimeoutMs), transaction: transaction);
 
-            waiting.Stop();
-            var lockWait = waiting.Elapsed;
-
-            // Statement 7. Every statement from here sees what the previous lock holder committed.
-            var stored = await AppointmentReader.FindByKeyAsync(
-                connection, transaction, command.IdempotencyKey, CancellationToken.None);
-            if (stored is not null)
-            {
-                await transaction.RollbackAsync(CancellationToken.None);
-                return InsertErrorMapper.ForStoredKey(stored, request.Fingerprint, lockWait);
-            }
-
-            // Statement 8.
-            var busy = await connection.QueryAsync<BusyAppointment>(
-                Sql.Overlapping,
-                new { command.DealershipId, command.VehicleId, request.Interval.StartUtc, request.Interval.EndUtc },
-                transaction);
-
-            var pick = Allocation.Pick(
-                request.Resources.Bays, request.Resources.QualifiedTechnicians, busy.AsList(), command.VehicleId);
-            if (pick is NotAvailable notAvailable)
-            {
-                await transaction.RollbackAsync(CancellationToken.None);
-                return new BookingTransactionResult.Unavailable(notAvailable.Reasons, lockWait);
-            }
-
-            var allocated = (Allocated)pick;
-            var appointment = new AppointmentView(
-                request.NewAppointmentId,
-                "Confirmed",
-                command.CustomerId,
-                command.VehicleId,
-                command.DealershipId,
-                new ServiceTypeRef(request.ServiceType.Id, request.ServiceType.Code, request.ServiceType.Name),
-                new ResourceRef(allocated.Bay.Id, allocated.Bay.Code),
-                new ResourceRef(allocated.Technician.Id, allocated.Technician.Code),
-                request.Interval.StartUtc,
-                request.Interval.EndUtc);
-
-            // Statement 9.
-            await connection.ExecuteAsync(
-                Sql.InsertAppointment,
-                new
+                // Statement 6, on its own (ADR 0005 rule 2).
+                waiting.Start();
+                try
                 {
-                    appointment.Id,
-                    appointment.CustomerId,
-                    appointment.VehicleId,
-                    ServiceTypeId = appointment.ServiceType.Id,
-                    appointment.DealershipId,
-                    ServiceBayId = appointment.ServiceBay.Id,
-                    TechnicianId = appointment.Technician.Id,
-                    appointment.StartAtUtc,
-                    appointment.EndAtUtc,
-                    command.IdempotencyKey,
-                    request.Fingerprint,
-                },
-                transaction);
+                    // QuerySingleAsync, not ExecuteAsync, which succeeds with no row and would let the
+                    // booking go on unlocked (data-model §10.1).
+                    await connection.QuerySingleAsync<int>(
+                        Sql.LockDealership, new { command.DealershipId }, transaction);
+                }
+                catch (InvalidOperationException missing)
+                {
+                    waiting.Stop();
+                    // The server hasn't aborted the transaction, so this rollback is required.
+                    await TryRollbackAsync(transaction, command.DealershipId, missing);
+                    BookingTransactionLog.LockRowMissing(logger, command.DealershipId, missing);
+                    throw new LockRowMissingException(missing);
+                }
 
-            // Statement 10. Only now is the booking confirmed (NFR-2).
-            await transaction.CommitAsync(CancellationToken.None);
-            return new BookingTransactionResult.Confirmed(appointment, lockWait);
-        }
-        catch (PostgresException error)
-        {
-            // If statement 6 timed out, the lock wait ends here, not after the rollback.
-            waiting.Stop();
+                waiting.Stop();
+                var lockWait = waiting.Elapsed;
 
-            // Rolled back before anything else is done with the error (ADR 0007 rule 2b).
-            var rolledBack = await TryRollbackAsync(transaction, command.DealershipId, error);
-            var outcome = await OutcomeOfDatabaseErrorAsync(connection, request, error, rolledBack, waiting.Elapsed);
-            if (outcome is null)
+                // Statement 7. Every statement from here sees what the previous lock holder committed.
+                var stored = await AppointmentReader.FindByKeyAsync(
+                    connection, transaction, command.IdempotencyKey, CancellationToken.None);
+                if (stored is not null)
+                {
+                    await transaction.RollbackAsync(CancellationToken.None);
+                    return InsertErrorMapper.ForStoredKey(stored, request.Fingerprint, lockWait);
+                }
+
+                // Statement 8.
+                var busy = await connection.QueryAsync<BusyAppointment>(
+                    Sql.Overlapping,
+                    new { command.DealershipId, command.VehicleId, request.Interval.StartUtc, request.Interval.EndUtc },
+                    transaction);
+
+                var pick = Allocation.Pick(
+                    request.Resources.Bays, request.Resources.QualifiedTechnicians, busy.AsList(), command.VehicleId);
+                if (pick is NotAvailable notAvailable)
+                {
+                    await transaction.RollbackAsync(CancellationToken.None);
+                    return new BookingTransactionResult.Unavailable(notAvailable.Reasons, lockWait);
+                }
+
+                var allocated = (Allocated)pick;
+                var appointment = new AppointmentView(
+                    request.NewAppointmentId,
+                    "Confirmed",
+                    command.CustomerId,
+                    command.VehicleId,
+                    command.DealershipId,
+                    new ServiceTypeRef(request.ServiceType.Id, request.ServiceType.Code, request.ServiceType.Name),
+                    new ResourceRef(allocated.Bay.Id, allocated.Bay.Code),
+                    new ResourceRef(allocated.Technician.Id, allocated.Technician.Code),
+                    request.Interval.StartUtc,
+                    request.Interval.EndUtc);
+
+                // Statement 9.
+                await connection.ExecuteAsync(
+                    Sql.InsertAppointment,
+                    new
+                    {
+                        appointment.Id,
+                        appointment.CustomerId,
+                        appointment.VehicleId,
+                        ServiceTypeId = appointment.ServiceType.Id,
+                        appointment.DealershipId,
+                        ServiceBayId = appointment.ServiceBay.Id,
+                        TechnicianId = appointment.Technician.Id,
+                        appointment.StartAtUtc,
+                        appointment.EndAtUtc,
+                        command.IdempotencyKey,
+                        request.Fingerprint,
+                    },
+                    transaction);
+
+                // Statement 10. Only now is the booking confirmed (NFR-2).
+                await transaction.CommitAsync(CancellationToken.None);
+                return new BookingTransactionResult.Confirmed(appointment, lockWait);
+            }
+            catch (PostgresException error)
             {
+                // If statement 6 timed out, the lock wait ends here, not after the rollback.
+                waiting.Stop();
+
+                // Rolled back before anything else is done with the error (ADR 0007 rule 2b).
+                var rolledBack = await TryRollbackAsync(transaction, command.DealershipId, error);
+                var outcome =
+                    await OutcomeOfDatabaseErrorAsync(connection, request, error, rolledBack, waiting.Elapsed);
+                if (outcome is null)
+                {
+                    throw;
+                }
+
+                return outcome;
+            }
+            catch (Exception error) when (error is not LockRowMissingException)
+            {
+                waiting.Stop();
+                await TryRollbackAsync(transaction, command.DealershipId, error);
                 throw;
             }
-
-            return outcome;
         }
-        catch (Exception error) when (error is not LockRowMissingException)
+        catch (Exception failure)
         {
-            await TryRollbackAsync(transaction, command.DealershipId, error);
+            // Whatever leaves this method by throwing carries the lock wait (code-layout §3.2).
+            FailedTransactionLockWait.Attach(failure, waiting.Elapsed);
             throw;
         }
     }

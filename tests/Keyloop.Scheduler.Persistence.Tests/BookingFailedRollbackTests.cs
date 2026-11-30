@@ -127,6 +127,7 @@ public sealed class BookingFailedRollbackTests(PostgresFixture fixture) : IAsync
 
         Assert.Equal(sqlState, error.SqlState);
         Assert.Equal(constraint, error.ConstraintName);
+        Assert.True(FailedTransactionLockWait.Find(error) > TimeSpan.Zero);
         // One attempt at the lookup, not a retry loop.
         Assert.Equal(1, network.RefusedConnections);
         Assert.Collection(

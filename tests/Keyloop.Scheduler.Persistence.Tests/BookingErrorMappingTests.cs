@@ -198,6 +198,7 @@ public sealed class BookingErrorMappingTests(PostgresFixture fixture) : IAsyncLi
 
         Assert.Equal(sqlState, error.SqlState);
         Assert.Equal(constraint, error.ConstraintName);
+        Assert.True(FailedTransactionLockWait.Find(error) > TimeSpan.Zero);
         var logged = Assert.Single(PersistenceLogs());
         Assert.Equal(LogLevel.Error, logged.Level);
         Assert.Equal(constraint, logged.State["Constraint"]);
