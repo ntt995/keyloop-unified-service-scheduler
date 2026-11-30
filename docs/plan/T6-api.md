@@ -315,7 +315,8 @@ with `INVALID_DATE_TIME`.
 
 ## Implementation record
 
-`scripts/verify.sh` on 2026-11-30: 523 tests, none failed or skipped.
+`scripts/verify.sh` on 2026-11-30: 523 tests, none failed or skipped. After the PR #9 review added
+one test (below): 524, none failed or skipped.
 
 ### Contract §4 rows → tests
 
@@ -330,7 +331,7 @@ with `INVALID_DATE_TIME`.
 | No bay, no technician, vehicle booked → `409` | T6-23 to T6-26, T6-32 |
 | `23P01` vehicle, key not stored → `409` | T6-35 |
 | Lock timeout → `503` + `Retry-After: 1` | T6-34 |
-| Bug, missing lock row, timeout, unexpected → `500` | T6-14, T6-18, T6-37, T6-38; `Timeout__FiresWhileTheTransactionRuns…` |
+| Bug, missing lock row, timeout, unexpected → `500` | T6-14, T6-18, T6-37, T6-38; `Timeout__FiresWhileTheTransactionRuns…`, `Timeout__TheBookingCommitsAfterTheRequestLimit…` |
 | Fetch: `200` / `400` / `404` | T6-29 |
 | `404` / `405` / `413` without `code` (contract §1) | T6-12; `Book__BodyOver16Kilobytes…` (real Kestrel) |
 
@@ -350,6 +351,10 @@ PostgreSQL stopped under Compose.
   need the endpoints, so they were written in the last step.
 - **T5-23** is replaced by two composition tests: the real registrations start in Development, and a
   missing sink stops start-up.
+- **Added after the PR #9 review:** nothing tested a booking that commits after its request timed
+  out. `Timeout__TheBookingCommitsAfterTheRequestLimit…` runs the real transaction only once the
+  timeout has fired: the client gets `500`, and a retry with the same key gets the stored booking.
+  The app code didn't need a change.
 
 ### Contract assumptions
 

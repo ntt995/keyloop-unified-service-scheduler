@@ -58,6 +58,35 @@ public sealed class RequestLifetimeTests(PostgresFixture fixture) : ApiTest(fixt
     }
 
     [Fact]
+    // Contract §4: the one case where the client sees an error although the booking was committed.
+    // The retry is how it finds out (§2.4). Added after the review of PR #9.
+    public async Task Timeout__TheBookingCommitsAfterTheRequestLimit__InternalErrorThenTheRetryReturnsIt()
+    {
+        // The same order as ShortTimeouts, with more room: the real reads and commit run under them.
+        Use(new KeyloopApiFactory(Fixture.AppConnectionString)
+            .WithSettings(
+                ("Persistence:LockTimeoutMs", "1000"),
+                ("Persistence:CommandTimeoutSeconds", "2"),
+                ("Http:RequestTimeoutSeconds", "3"))
+            .WithServices(CommitAfterTheRequestTimesOut));
+        var key = Guid.NewGuid().ToString();
+
+        using (var timedOut = await PostAsync(Body(), key))
+        {
+            await IsProblemAsync(timedOut, HttpStatusCode.InternalServerError, "INTERNAL_ERROR");
+        }
+
+        Assert.Equal(1, await CountForKeyAsync(key));
+
+        var retried = await BookedAsync(Body(), key);
+
+        using var fetched = await GetAsync($"/appointments/{retried.GetProperty("id").GetString()}");
+        AssertSameJson((await JsonAsync(fetched)).GetRawText(), retried.GetRawText());
+        Assert.Equal(1, await CountAsync());
+        Assert.Equal(["Confirmed", "Replayed"], OutcomeEvents().Select(entry => entry.State["Outcome"]));
+    }
+
+    [Fact]
     // T6-45 (AC 12)
     public async Task Disconnect__ClientCancelsDuringARead__RecordedAsCancelled()
     {
@@ -117,6 +146,17 @@ public sealed class RequestLifetimeTests(PostgresFixture fixture) : ApiTest(fixt
                     throw new TimeoutException("The read was never cancelled.");
                 }))));
 
+    // Wraps the real transaction, so that it starts only once the request has timed out.
+    private static void CommitAfterTheRequestTimesOut(IServiceCollection services)
+    {
+        var real = services.Single(service => service.ServiceType == typeof(IBookingTransaction));
+        services.Remove(real);
+        services.AddHttpContextAccessor();
+        services.AddSingleton<IBookingTransaction>(provider => new TransactionAfterTimeout(
+            (IBookingTransaction)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!),
+            provider.GetRequiredService<IHttpContextAccessor>()));
+    }
+
     // The server records after the client has already given up, so there is nothing to await.
     private async Task<CapturedLog> FirstOutcomeEventAsync()
     {
@@ -128,6 +168,20 @@ public sealed class RequestLifetimeTests(PostgresFixture fixture) : ApiTest(fixt
         }
 
         return OutcomeEvents()[0];
+    }
+
+    // It waits for the timeout itself, not for a fixed time. If no timeout comes, it fails.
+    private sealed class TransactionAfterTimeout(IBookingTransaction real, IHttpContextAccessor http)
+        : IBookingTransaction
+    {
+        public async Task<BookingTransactionResult> ExecuteAsync(BookingTransactionRequest request)
+        {
+            var timedOut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var registration = http.HttpContext!.RequestAborted.Register(() => timedOut.TrySetResult());
+            await timedOut.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+            return await real.ExecuteAsync(request);
+        }
     }
 
     private sealed class ThrowingSink : IBookingOutcomeSink

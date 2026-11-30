@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Keyloop.Scheduler.TestSupport;
 using Xunit;
 
@@ -369,8 +368,4 @@ public sealed class AcceptanceTests(PostgresFixture fixture) : ApiTest(fixture)
             Owner, Guid.CreateVersion7(), customer, vehicle, SeedIds.OilChange, SeedIds.D1, bay, technician,
             start, start.AddHours(1));
     }
-
-    private static void AssertSameJson(string expected, string actual) => Assert.True(
-        JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual)),
-        $"Expected {expected}\nActual {actual}");
 }

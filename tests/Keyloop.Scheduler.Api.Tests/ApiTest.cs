@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dapper;
 using Keyloop.Scheduler.TestSupport;
 using Npgsql;
@@ -120,6 +121,10 @@ public abstract class ApiTest(PostgresFixture fixture) : IAsyncLifetime
             response.Headers.Location?.OriginalString);
         return appointment;
     }
+
+    protected static void AssertSameJson(string expected, string actual) => Assert.True(
+        JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual)),
+        $"Expected {expected}\nActual {actual}");
 
     protected static void AssertAssigned(JsonElement appointment, string bay, string technician)
     {
