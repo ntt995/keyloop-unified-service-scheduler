@@ -169,3 +169,13 @@ the T7-07 mutation, a Development build and a container `--target build`. Nits:
    for the human to decide.
 3. The tag (`AppointmentEndpoints`) and title (`Keyloop.Scheduler.Api | v1`) come from code
    names. **Open:** cosmetic, a possible follow-up.
+
+### Outside T7: a flaky lock-wait test fixed in this PR
+
+The first CI run of PR #11 failed `Execute__StoredKeyFoundAfterALockWait__AnswersWithTheMeasuredWait(2)`.
+It measured 299.94 ms against a 300 ms lower bound. The flaw predates T7: the product measures
+lock wait with `Stopwatch`, while six Persistence tests used `Task.Delay(Hold)` as their lower bound,
+and `Task.Delay` can finish early. A probe measuring `Task.Delay(300 ms)` with `Stopwatch` found
+early finishes on macOS (2 of 200, shortest 299.49 ms) and in a Linux container (6 of 200,
+shortest 278.95 ms). `HeldTransaction.HoldAsync` now returns the hold as `Stopwatch` measured it,
+and the tests use that as their bound. Test-only change: after it, CI passed.
