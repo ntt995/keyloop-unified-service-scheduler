@@ -73,6 +73,7 @@ Corrections go in a new entry that references the old one.
 | 2026-11-30 | 4 | `init: true` for the API and migrator in Compose, to end the startup hang ("yes, apply option 1") | Human (AI recommended) | Entry 22 |
 | 2026-11-30 | 4 | T6 accepted, with a pull request ("yes accept t6"). Merge `compose-init-fix` into `postman-api-smoke-tests` after T6 is settled. Leave this log uncommitted for now | Human | Entry 23 |
 | 2026-12-02 | 4 | PR #12 review: the T8 tests keep their behavioural assertions in the PR gate and only record wall-clock thresholds (latency, lock-wait upper bounds) in the artifacts, instead of leaving `Category=Concurrency` out of CI | Human (AI recommended) | Entry 28 |
+| 2026-12-02 | 5 | Do T9 with T8's interim results treated as final; F-1, DM-1 and T8's open items go into known limitations. The AI recommended starting only T9's parts that didn't depend on T8 | Human | Entry 29 |
 
 ---
 
@@ -1107,3 +1108,31 @@ template placeholder). Mermaid diagrams were not rendered.
   missed.
 - **Verified:** see the commits on PR #12. Each push was preceded by `scripts/verify.sh` exit 0
   (561 tests, none failed); the PR's Verify .NET check passed on the second push.
+
+### Entry 29 — T9 hand-off checks, README and final report
+
+- **2026-12-02 · Claude Code.** The human asked for T9. T8 was still interim, so the AI asked how
+  to proceed and recommended starting only the parts that didn't depend on T8. The human chose to
+  do T9 fully with T8's interim results treated as final (decision log). Branch
+  `phase5-t9-hand-off`, local commits only.
+- **Done:** the durability test (T9-01), explicit volume tests for plans and storage (T9-02 to
+  T9-04), `scripts/clean-clone-check.sh` (T9-05), the README, `known-limitations.md`, and the T9
+  part of `test-results.md` with proposals for the open assumptions (section 9).
+- **AI choices recorded as deviations** (T9 ticket, implementation record): volume tests in
+  `Persistence.Tests`, because the SQL is internal to Persistence; 1.31 M rows instead of the
+  46.8 M-row full table; the volume tests marked explicit so `verify.sh` never loads the data.
+- **The human's own Compose stack was running on port 8080** throughout. The AI left it alone: the
+  clean-clone check takes a port setting, and the startup-exit check and the README check ran from
+  throwaway clones under their own project names.
+- **Corrections during the work:** the clean-clone script's first run stopped at its own `.env`
+  check, which matched comment lines (fixed). A plan-test mutation run overwrote the recorded plans,
+  so the volume tests were run again on the restored code.
+- **Found and not fixed (outside T9, awaiting the human):** F-T9-1, T2-12's password check finds two
+  test markers; F-T9-2, T8-15 failed once because PostgreSQL cancelled a waiting booking's
+  statement ("user request"), cause unknown.
+- **README check (T9-07):** a fresh subagent followed it literally. Everything matched; it found
+  four gaps (SDK needed for tests, another port, expected `libgssapi_krb5` log lines, formatted
+  output), fixed afterwards. The `libgssapi_krb5` explanation was checked on Microsoft Learn
+  ("Kerberos package removed from Alpine and Debian images").
+- **Verified:** `scripts/verify.sh` exit 0 (565 tests: 562 passed, 3 skipped). Details in
+  `test-results.md` section 10.

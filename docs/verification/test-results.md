@@ -1,10 +1,14 @@
-# Test results: system verification (T8)
+# Test results
 
-- **Date:** 2026-11-30. **Updated:** 2026-12-02, with the results after the BUG-1 fix.
-- **Status:** interim. T8 isn't done. T8-04 failed on the product code at the time
+- **Date:** 2026-11-30. **Updated:** 2026-12-02, with the results after the BUG-1 fix, then with
+  the T9 hand-off checks (section 8) and the closing report (section 10).
+- **Status of T8 (sections 1–7):** interim results, used as final at the human's request
+  (2026-12-02). T8-04 failed on the product code at the time
   ([BUG-1](#bug-1-a-same-vehicle-race-can-answer-500)). It is fixed under ADR 0011 (PR #12). The
-  tables below are the runs before the fix; the results after it are under BUG-1.
-- **Scope:** [`T8-system-verification.md`](../plan/T8-system-verification.md), T8-01 to T8-16.
+  tables below are the runs before the fix; the results after it are under BUG-1. What T8 left
+  open is in section 7 and in [`known-limitations.md`](known-limitations.md) (L-9, L-10, L-14).
+- **Scope:** [`T8-system-verification.md`](../plan/T8-system-verification.md), T8-01 to T8-16;
+  [`T9-hand-off.md`](../plan/T9-hand-off.md), T9-01 to T9-08.
 
 ## 1. Environment
 
@@ -255,3 +259,176 @@ restored. None is committed. M4 (a session-wide `SET`) was dropped before runnin
 4. `scripts/verify.sh` exit 0, the `project-code-review` pass, the collaboration-log entry, and the
    T8 commit.
 5. Repeat T8-14 on an idle machine.
+
+## 8. Hand-off checks (T9)
+
+Same machine as section 1 (2026-12-02): Apple M3, macOS 26.7.1, Docker Desktop engine 29.9.3,
+.NET SDK 10.0.201, `postgres:18` (18.7). The machine was busy (load average 4–6) while these ran.
+
+| Test | Result | Observed |
+|---|---|---|
+| T9-01 durability (NFR-2, V-41) | Pass | `201`; the app disposed; PostgreSQL stopped and started in the same container (`pg_postmaster_start_time()` later than before); a new app → `GET` `200`, body equal to the `201` body (JSON compare) |
+| T9-02 statement 8 at volume (V-33) | Pass | Dealership branch: Bitmap Index Scan on `appointment_dealership_period_ix`, 10 rows. Vehicle branch: Index Scan using `appointment_vehicle_no_overlap`. No Seq Scan on `appointment`. Execution 0.03 ms |
+| T9-03 replay lookup at volume (V-33) | Pass | Index Scan using `appointment_idempotency_key_uq`, 1 row. Execution 0.07–0.09 ms |
+| T9-04 storage per row (V-34) | Recorded | **870 bytes per appointment**, under C-11's 1 KB. Details below |
+| T9-05 clean clone (V-11, NFR-8) | Pass | `scripts/clean-clone-check.sh` with `CLEAN_CLONE_API_PORT=18080` (the human's own stack had 8080): clone of `ef88f96`, generated `.env`, `docker compose up -d --build`, `booking: 201` (B1/T1), `CLEAN CLONE CHECK PASSED`, then nothing of the project left (containers, volume, network, images). The first run stopped at its own `.env` check, which also matched the comment lines of `.env.example`; fixed before the passing run. Docker's build cache was warm |
+| T9-06 no literal passwords (V-12) | **2 hits** | See finding F-T9-1 below |
+| T9-07 README followed literally (AC 6) | Pass, with README fixes | A fresh subagent followed the README on a clean clone of `941d8b6` (port 18080 through an override file, the only deviation). Run, book, replay, key reuse (`422`), fetch (`200`) and the `409` all matched the README. `verify.sh`: first run **failed** on T8-15 (F-T9-2), second run passed (565 tests: 562 passed, 3 skipped). README fixed afterwards: the .NET SDK is needed for the tests, how to use another port, the expected `libgssapi_krb5` log lines, and that responses are shown formatted |
+| T9-08 startup exit (AC 9) | Pass | `STARTUP EXIT CHECK PASSED` on **linux/arm64**: `api` and `migrator` each exited with code 134 after a forced startup crash. Run from a throwaway clone with its own project name, so the human's stack and images were untouched; its images were removed afterwards |
+
+### Volume data (T9-02 to T9-04)
+
+- **How much:** 1,310,400 appointments: capacity §2.5's hot set (1.3 M), with each dealership as
+  busy as capacity §2.1 says (50 a day over 10 bays and 12 technicians, 2,400 vehicles), over 3
+  years of 312 operating days at 28 dealerships. The full 3-year table at 1,000 dealerships
+  (46.8 M rows, ~48 GB) is too big for a test. What the plans depend on is a dealership's density
+  and the table's size, and both are realistic here.
+- **How:** one `generate_series` statement per table as `scheduler_owner`, in an isolated database,
+  day by day, then `ANALYZE`. No constraint fires: in each slot the 10 bays get 10 different
+  technicians and 10 different vehicles. Load time: 103–127 s (Debug runs).
+- **Parameters:** the app's role (`scheduler_app`), the real `Sql.Overlapping` and `Sql.FindByKey`
+  text and the app's parameter types. Statement 8 asks for a busy slot (10:00–11:00 UTC on
+  Wednesday 2027-07-07) at one dealership, with a vehicle that has other appointments but none
+  then. Plans from `EXPLAIN (ANALYZE, BUFFERS)` are in `artifacts/verification/T9-02.json` and
+  `T9-03.json` (git-ignored); the shape is:
+
+  ```text
+  Append  (actual rows=10)
+    ->  Bitmap Heap Scan on appointment  (actual rows=10)
+          ->  Bitmap Index Scan on appointment_dealership_period_ix  (actual rows=10)
+    ->  Index Scan using appointment_vehicle_no_overlap on appointment appointment_1  (actual rows=0)
+  ```
+
+- **Estimate vs actual:** the planner expects about 475 rows from the dealership branch and gets
+  10. The plan is still the intended one.
+- **The replay lookup joins** `service_bay` (283 rows here) and `technician` (340) with Seq Scans
+  and hash joins. That is cheap at this size. At 1,000 dealerships (10,000 bays, 12,000
+  technicians) the planner should switch to their primary keys, but that isn't tested.
+- **Storage (T9-04):**
+
+  | Part | Bytes | Per row |
+  |---|---|---|
+  | Whole relation (`pg_total_relation_size`) | 1,140,170,752 | **870** |
+  | Table, with TOAST (`pg_table_size`) | 325,410,816 | 248 |
+  | `appointment_dealership_period_ix` | 181,747,712 | 139 |
+  | `appointment_bay_no_overlap` | 180,232,192 | 138 |
+  | `appointment_technician_no_overlap` | 180,215,808 | 138 |
+  | `appointment_vehicle_no_overlap` | 130,285,568 | 99 |
+  | `appointment_idempotency_key_uq` | 100,925,440 | 77 |
+  | `appointment_pkey` | 41,353,216 | 32 |
+
+  **Verdict:** within C-11 (1 KB). Indexes are 72% of the space. The four GiST indexes take 513
+  of the 870 bytes. The rows were inserted in time order into empty indexes; a table that has
+  seen years of inserts at many dealerships at once, with no `VACUUM FULL`, may be larger.
+- **Can the tests fail?** One Debug run with two temporary changes to `Sql.cs`, then restored:
+  statement 8 in the `OR` form (data-model §11) failed T9-02; a key lookup on
+  `lower(idempotency_key)` failed T9-03. T9-04 is a measurement.
+
+### Durability (T9-01)
+
+- Its own `PostgresFixture`, so restarting the server doesn't touch the assembly's shared one. The
+  new `PostgresFixture.RestartAsync` stops and starts the container (Testcontainers waits for
+  PostgreSQL again) and recomputes the connection strings, because the host port can change.
+- **Can it fail?** With `RestartAsync` changed to replace the container instead (a fresh data
+  directory), the test failed with `404 APPOINTMENT_NOT_FOUND`. Restored afterwards.
+- **What it doesn't show:** the stop is graceful, so PostgreSQL writes everything before it
+  exits. A crash relies on the write-ahead log and `synchronous_commit = on`, which is the image's
+  default (`postgresql.conf.sample`) and isn't changed by the repo (known limitation L-15).
+
+### Finding F-T9-1: T2-12's password check has two hits
+
+```text
+$ git grep -nE "(PASSWORD|Password)=[^$]" -- ':!*.md' ':!.env.example'
+tests/Keyloop.Scheduler.Persistence.Tests/AddPersistenceTests.cs:14:        ConnectionString = "Host=db;Database=scheduler;Username=scheduler_app;Password=not-to-be-echoed",
+tests/Keyloop.Scheduler.Persistence.Tests/PersistenceOptionsTests.cs:9:    private const string SecretConnectionString = "Host=db;Password=not-to-be-echoed";
+```
+
+- Neither is a credential. Each is a marker that two T4 tests use to check that a connection
+  string's password is never echoed in an error or log. No server accepts it.
+- The check, as T2-12 wrote it, still fails. Options: generate the marker at run time in those two
+  tests (owner: T4), or exclude these two files from the check. **Not changed here:** it needs a
+  test change in T4's files, which is outside T9's scope. Awaiting the human's choice.
+- No hit in the files T9 adds, `docker-compose.yml`, `deploy/` or `.github/`.
+
+### Finding F-T9-2: T8-15 failed once in `verify.sh`, with a statement PostgreSQL cancelled
+
+- **Seen:** in T9-07's first `verify.sh` run (Release, a busy machine, a Compose stack running),
+  T8-15 (`PoolExhaustionTests.Book__NoPooledConnectionWithinTheConnectTimeout__…`) failed at
+  `Assert.Equal(2, holders.Length)`: only one booking got `503`.
+- **From the server log of that run:** the two queued requests got `500` (pool exhausted) after
+  1006 ms, as expected. The first booking waiting for D1's lock got `503` after 2508 ms (lock wait
+  2501 ms), as expected. The second got **`500` after 2519 ms**: `57014 canceling statement due to
+  user request`, "while locking tuple (0,1) in relation `dealership_booking_lock`", 10 ms after the
+  first one's lock timeout. Expected was a second `503` (or F-1's longer wait).
+- **Not explained.** Nothing in the booking passes a cancellation token (`BookingTransaction` uses
+  `CancellationToken.None`), and the command timeout in this test is 6 s. "User request" means a
+  cancel request reached that backend, from Npgsql or another session. Which one sent it isn't
+  known.
+- **How often:** 1 failure in 22 runs that we know of: the failing `verify.sh` run, the next one,
+  and 20 runs of T8-15 alone in Release (all passed; holders 2524–5025 ms, queued 1023–1050 ms).
+- **Owner:** T8 (test) or T4 (Persistence), once the cause is known. **Not changed in T9.** If it
+  is a product behaviour, a booking can get `500` instead of `503` while it waits for a lock. Known
+  limitation L-16.
+
+## 9. Proposed status for the open assumptions (T9 AC 8)
+
+Every assumption still `open` in `docs/design/`, with the proposed status and the result behind
+it. **Proposals only:** the documents are approved, so nothing is changed until the human approves
+each row. Assumptions in accepted ADRs aren't listed: an accepted ADR isn't edited (AGENTS.md §5),
+and the tests that settle them are named in the plan's V-47 and V-50.
+
+| # | Where | Assumption (short) | Proposed | Evidence |
+|---|---|---|---|---|
+| P-1 | data-model, Assumptions | The 3000 ms lock timeout fits a 50-request burst (relies on C-18) | **confirmed** | Largest lock wait in any burst: 106 ms in Release, 524 ms in Debug (section 3). Holds only while holders let go quickly; a stuck lock is F-1 |
+| P-2 | data-model | Npgsql's `Timeout` bounds the wait for a pooled connection | **confirmed** | T8-15: with `Timeout` 1 s, queued requests failed after 1013–1078 ms (section 4, DM-1 input) |
+| P-3 | data-model | The API image has IANA time-zone data | **confirmed** | T9-05: the API started under Compose, so its start-up zone check passed, and booked at a `Europe/London` dealership |
+| P-4 | data-model | Storage per appointment stays near C-11's 1 KB with six indexes | **confirmed** | T9-04: 870 bytes per row at 1.31 M rows (section 8) |
+| P-5 | data-model | Idempotency keys are globally unique because clients send UUIDs | **confirmed, for the format** | The API accepts only a UUID as the key (T6 key-form tests, V-36). Whether clients generate them randomly can't be tested here; a collision with another body gets `422 IDEMPOTENCY_KEY_REUSED`, never another customer's appointment |
+| P-6 | api-contract | Bursts clear within about 1 s, so `Retry-After: 1` is sensible | **confirmed** | Every burst cleared in under 1 s, worst 596 ms (section 3, V-46) |
+| P-7 | architecture | One deployable and one datastore are enough; datastore capacity to confirm by load test | **stays open** | No load test at the peak rates of capacity §2.2 was run. T8 measured bursts and sequential latency only. Recorded as known limitation L-2 |
+| P-8 | architecture | No cloud hosting target; runs locally or in CI through containers | **confirmed** | T9-05 (clean clone under Compose) and the Verify .NET CI job on every PR |
+| P-9 | capacity C-11 | 1 KB stored per appointment, indexes included | **confirmed** | As P-4 |
+| P-10 | capacity C-18 | A turn takes 5–20 ms | **rejected, as too high** | Measured 0.6–3.8 ms per turn in Release, about 11–12 ms in the slowest Debug burst (section 3). The design's conclusions still hold, with more margin |
+| P-11 | capacity C-1 to C-10, C-13, C-14, C-17 | Network size, opening hours, durations, utilisation, attempts, reads, traffic window, peak factor, horizon, customers, attempts on a full day | **stay open** | Business inputs. No test can confirm them; they need a real customer's figures |
+
+## 10. Assumptions, risks and verification (T9 report)
+
+### Assumptions
+- The volume data's density per dealership, not the 46.8 M-row full table, is what decides the
+  plans of statements 8 and 1 — status: open (the full table wasn't built)
+- A graceful PostgreSQL restart is enough evidence for NFR-2, given `synchronous_commit = on` —
+  status: open (L-15)
+- T8's interim results stand as the final T8 evidence — status: confirmed (human, 2026-12-02)
+
+### Risks
+- **Plans at full scale:** low likelihood, medium impact. At 1,000 dealerships the replay lookup's
+  joins to `service_bay` and `technician` should use their primary keys, but only 28 dealerships
+  were loaded. Mitigation: repeat T9-03 with more reference data before production use.
+- **Storage growth:** low impact. 870 bytes per row measured on freshly inserted data; years of
+  inserts may bloat the GiST indexes. Mitigation: measure on real data; purge is L-7.
+- **T8 gaps carried into the hand-off:** medium likelihood that T8-01 doesn't exercise contention,
+  low impact because T8-02 does (section 6). Listed as L-14.
+- **Password check fails (F-T9-1):** low impact (no real credential). Mitigation: the human's
+  choice of fix, then re-run T2-12.
+- **Unexplained cancel in T8-15 (F-T9-2):** low likelihood (1 in 22 known runs), medium impact: a
+  PR gate fails now and then, and if the product can cause it, a waiting booking gets `500`
+  instead of `503`. Mitigation: investigate under T8/T4 (which session sends the cancel);
+  until then, re-run a failed gate and look for `57014` in the test's log.
+
+### Verification
+- Ran: `./scripts/verify.sh` on `phase5-t9-hand-off` (Release) → exit 0: 565 tests, 562 passed,
+  0 failed, 3 skipped (the explicit Volume tests); `pins OK: 8 pinned`; `openapi.json is current`;
+  `ALL CHECKS PASSED`. T9-01 runs in it.
+- Ran: `dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests --filter-trait
+  "Category=Volume" --explicit only` → 3 passed, twice (Debug; load 127 s and 103 s). Without
+  `--explicit only`: 3 skipped, no data loaded (5 s).
+- Ran: the T9-01, T9-02 and T9-03 mutations (section 8) → each failed its test; restored, then
+  passed again.
+- Ran: `CLEAN_CLONE_API_PORT=18080 ./scripts/clean-clone-check.sh` → `booking: 201`, exit 0.
+- Ran: `./scripts/check-startup-exit.sh` from a throwaway clone → `STARTUP EXIT CHECK PASSED`,
+  linux/arm64.
+- Ran: `git grep -nE "(PASSWORD|Password)=[^$]" -- ':!*.md' ':!.env.example'` → 2 hits (F-T9-1).
+- Ran: T9-07 in a fresh subagent; T8-15 alone 20 times in Release → 20 passed (F-T9-2).
+- Not verified: the volume tests in Release or at 1,000 dealerships; crash recovery (L-15); the
+  clean clone with an empty Docker build cache or on linux/amd64; the cause of F-T9-2. Each could
+  be checked by running the same commands in those conditions.

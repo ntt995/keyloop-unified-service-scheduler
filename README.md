@@ -13,9 +13,10 @@ It is the answer to [`docs/assessment-brief.md`](docs/assessment-brief.md). The 
 
 ## Prerequisites
 
-- **Docker** with Docker Compose, to run the system and the integration tests.
-- **.NET SDK 10.0.201** (pinned in [`global.json`](global.json)), only to build and test outside
-  Docker.
+- **Docker** with Docker Compose. Running the system needs nothing else.
+- **.NET SDK 10.0.201** (pinned in [`global.json`](global.json)) for the tests:
+  `scripts/verify.sh` builds and tests on your machine, and its integration tests start their own
+  PostgreSQL in Docker.
 - `curl` for the examples below.
 
 ## Run
@@ -33,13 +34,25 @@ the API on <http://localhost:8080>. Add `-d` to run it in the background. The Op
 served at <http://localhost:8080/openapi/v1.json> and committed as
 [`docs/api/openapi.json`](docs/api/openapi.json).
 
+**If port 8080 is taken,** create `docker-compose.override.yml` next to `docker-compose.yml`
+(it's git-ignored; Compose 2.24.4 or later reads `!override`), and use that port below:
+
+```yaml
+services:
+  api:
+    ports: !override
+      - "18080:8080"
+```
+
 To stop: `docker compose down`. To also delete the database: `docker compose down -v`. The
 database's passwords are set only when its volume is created, so after changing `.env` run
 `docker compose down -v` first.
 
 If the API doesn't answer, look at `docker compose ps -a` and `docker compose logs api`. An API
 whose startup failed (for example, because the database wasn't reachable) exits and isn't
-restarted: fix the cause, then run `docker compose up -d` again.
+restarted: fix the cause, then run `docker compose up -d` again. The first two lines of the API's
+and the migrator's logs, `Cannot load library libgssapi_krb5.so.2`, are expected: the .NET base
+image has no Kerberos library, and nothing here uses Kerberos.
 
 ## Try it
 
@@ -64,9 +77,9 @@ curl -i -X POST http://localhost:8080/appointments \
   }'
 ```
 
-It answers `201 Created`, with `Location: /appointments/<id>`, and the appointment. The `id` is
-new each time; the bay and technician are the first free ones (B1 and T1 when nothing else is
-booked):
+It answers `201 Created`, with `Location: /appointments/<id>`, and the appointment (formatted
+here; the API sends it on one line). The `id` is new each time; the bay and technician are the
+first free ones (B1 and T1 when nothing else is booked):
 
 ```http
 HTTP/1.1 201 Created
