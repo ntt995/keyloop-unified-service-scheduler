@@ -12,6 +12,10 @@ public sealed class ParallelRaceTests(PostgresFixture fixture) : ConcurrencyTest
 {
     private const int Rounds = 20;
 
+    // What PostgreSQL logs for the session it aborts when two inserts wait for each other. ADR 0011
+    // maps it to VEHICLE_ALREADY_BOOKED, so a T8-04 round settled this way took that path.
+    private const string DeadlockError = "deadlock detected";
+
     [Fact]
     // T8-04 (AC 3, V-08). When both pass their own checks, the vehicle constraint decides, and its
     // 23P01 has to come back as an availability reason.
@@ -94,7 +98,8 @@ public sealed class ParallelRaceTests(PostgresFixture fixture) : ConcurrencyTest
     private async Task<Run> RunRoundsAsync(
         string constraintError, Func<Task<IReadOnlyList<(string Body, string Key)>>> arrange)
     {
-        var errorsBefore = await CountInServerLogAsync(constraintError);
+        var constraintErrorsBefore = await CountInServerLogAsync(constraintError);
+        var deadlocksBefore = await CountInServerLogAsync(DeadlockError);
         var rounds = new List<Round>();
         for (var round = 0; round < Rounds; round++)
         {
@@ -103,7 +108,10 @@ public sealed class ParallelRaceTests(PostgresFixture fixture) : ConcurrencyTest
             rounds.Add(new Round(replies, await CountAsync(), await CountOverlapsAsync()));
         }
 
-        return new Run(rounds, await CountInServerLogAsync(constraintError) - errorsBefore);
+        return new Run(
+            rounds,
+            await CountInServerLogAsync(constraintError) - constraintErrorsBefore,
+            await CountInServerLogAsync(DeadlockError) - deadlocksBefore);
     }
 
     private async Task<int> CountInServerLogAsync(string text) =>
@@ -125,7 +133,7 @@ public sealed class ParallelRaceTests(PostgresFixture fixture) : ConcurrencyTest
 
     private sealed record Round(IReadOnlyList<SentReply> Replies, long Rows, long Overlaps);
 
-    private sealed record Run(IReadOnlyList<Round> Rounds, int RoundsDecidedByTheConstraint)
+    private sealed record Run(IReadOnlyList<Round> Rounds, int RoundsDecidedByTheConstraint, int RoundsEndedInADeadlock)
     {
         public object Measurements() => new
         {
@@ -133,6 +141,10 @@ public sealed class ParallelRaceTests(PostgresFixture fixture) : ConcurrencyTest
             // From the server log. In the other rounds the loser saw the winner's committed row
             // before it inserted. Recorded, not asserted: which way a round goes is down to timing.
             RoundsDecidedByTheConstraint,
+            // Also from the server log: the rounds the two inserts waited for each other and
+            // PostgreSQL aborted one (ADR 0011). Recorded, not asserted. For T8-05 it is 0 if ADR 0011's
+            // open assumption holds that bookings with one key can't deadlock.
+            RoundsEndedInADeadlock,
             RoundResults = Rounds.Select(round => new
             {
                 round.Rows,

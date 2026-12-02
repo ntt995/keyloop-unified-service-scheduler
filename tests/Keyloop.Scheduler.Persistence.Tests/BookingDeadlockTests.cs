@@ -92,20 +92,25 @@ public sealed class BookingDeadlockTests(PostgresFixture fixture) : IAsyncLifeti
 
     // The same cycle, forced. The other session books the vehicle at D1 and stays open. The booking
     // at D2 inserts and waits for it. The other session then asks for the bay the booking has just
-    // inserted, so each waits for the other. PostgreSQL aborts the one whose deadlock_timeout fires
-    // first, which is not specified (ADR 0011 Context). The other session therefore starts its wait
-    // half a timeout later, so the booking is the one aborted even when the machine is busy. The
-    // other session's insert goes through once the booking has been aborted.
+    // inserted, so each waits for the other. Each session checks for a deadlock once, when its own
+    // deadlock_timeout expires, and PostgreSQL aborts the session that finds the cycle (ADR 0011
+    // Context). The other session's timeout is therefore set far above the booking's 1 s default,
+    // so it never checks first: the booking is aborted as long as the cycle is closed within the
+    // booking's 1 s, and the cycle is closed straight after the booking is seen to be blocked. No
+    // sleep decides the order. The other session's insert goes through once the booking has been
+    // aborted.
     private async Task<(BookingTransactionRequest Request, BookingTransactionResult Result)> ForceDeadlockAsync()
     {
+        await fixture.AllowOwnerToSetAsync("deadlock_timeout");
         var request = await _harness.RequestAsync(dealershipId: SeedIds.D2);
         var otherCar = await TestData.AddCustomerWithVehicleAsync(Owner);
         await using var other = await HeldTransaction.BeginAsync(Owner);
+        // LOCAL, so the setting ends with this transaction and never reaches a pooled connection.
+        await other.ExecuteAsync("SET LOCAL deadlock_timeout = '30s'");
         await other.InsertAsync(SeedIds.D1, SeedIds.D1_B1, SeedIds.D1_T1, (SeedIds.C1, SeedIds.V1));
 
         var booking = _harness.ExecuteAsync(request);
         await PgActivity.WaitForBlockedAppSessionAsync(App, TimeSpan.FromSeconds(5));
-        await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
         var closesTheCycle = other.InsertAsync(SeedIds.D2, SeedIds.D2_B1, SeedIds.D2_T1, otherCar);
 
         var result = await booking;

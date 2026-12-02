@@ -140,9 +140,13 @@ and not committed.
 - `scripts/verify.sh`: exit 0, 561 tests, none failed, 0 warnings. A later run failed once: in
   `BookingDeadlockTests` PostgreSQL aborted the test's own second session instead of the booking
   (which side is aborted is unspecified). The tests passed 15 of 15 on their own, so it needs a
-  busy machine. The test's second session now starts its wait 500 ms after the booking's, so the
-  booking's deadlock check fires first. After that: 10 of 10 on their own, and `verify.sh` twice,
-  exit 0 both times, 561 tests, none failed.
+  busy machine. The test's second session first got a 500 ms delay, which only made the order
+  likely. PR review (2026-12-02) asked for a deterministic order, so the second session now sets
+  `deadlock_timeout` to 30 s for its own transaction and the delay is gone: it can't check first,
+  and the booking's check finds the cycle. Then: 5 of 5 on their own.
+- T8-04 and T8-05 now also record `roundsEndedInADeadlock` from the server log. One run of each
+  (Release): T8-04 18 of 20 rounds decided by the constraint and 1 by a deadlock (the
+  `InsertDeadlock` path); T8-05 19 and 0.
 - Independent review (`project-code-review`, fresh subagent): approve with changes, nothing
   blocking. Open from it: no test for a deadlock combined with a failed rollback (the path is shared
   with the `23P01` one and is covered there), and `code-layout.md` still lists the old
