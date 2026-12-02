@@ -1,9 +1,9 @@
 # Test results: system verification (T8)
 
-- **Date:** 2026-11-30
+- **Date:** 2026-11-30. **Updated:** 2026-12-02, with the results after the BUG-1 fix.
 - **Status:** interim. T8 isn't done. T8-04 failed on the product code at the time
-  ([BUG-1](#bug-1-a-same-vehicle-race-can-answer-500)); the fix under ADR 0011 is in the working
-  tree and not yet reviewed or committed. The tables below are the runs before the fix.
+  ([BUG-1](#bug-1-a-same-vehicle-race-can-answer-500)). It is fixed under ADR 0011 (PR #12). The
+  tables below are the runs before the fix; the results after it are under BUG-1.
 - **Scope:** [`T8-system-verification.md`](../plan/T8-system-verification.md), T8-01 to T8-16.
 
 ## 1. Environment
@@ -127,8 +127,8 @@ time doesn't show latency under contention. The burst table does.
   follows whatever is decided below.
 
 **Decision (2026-12-02):** the human chose option A and accepted
-[ADR 0011](../adr/0011-insert-deadlock-is-a-vehicle-conflict.md). The fix is in the working tree
-and not committed.
+[ADR 0011](../adr/0011-insert-deadlock-is-a-vehicle-conflict.md). The fix is in PR #12, together
+with the design-document edits ADR 0011 lists.
 
 **Result after the fix (2026-12-02, same machine):**
 - `BookingDeadlockTests` passes (it failed 5 of 5 before). Mutation check: with the insert-only
@@ -146,11 +146,17 @@ and not committed.
   and the booking's check finds the cycle. Then: 5 of 5 on their own.
 - T8-04 and T8-05 now also record `roundsEndedInADeadlock` from the server log. One run of each
   (Release): T8-04 18 of 20 rounds decided by the constraint and 1 by a deadlock (the
-  `InsertDeadlock` path); T8-05 19 and 0.
+  `InsertDeadlock` path); T8-05 19 and 0. T8-05's 0 says nothing about ADR 0011's open
+  assumption that same-key bookings can't deadlock: its two bookings use different vehicles,
+  bays and technicians, so neither insert can wait in an exclusion index. T4-25 pins that
+  assumption.
 - Independent review (`project-code-review`, fresh subagent): approve with changes, nothing
   blocking. Open from it: no test for a deadlock combined with a failed rollback (the path is shared
   with the `23P01` one and is covered there), and `code-layout.md` still lists the old
-  `Classify` signature (an approved document, so it waits for the human).
+  `Classify` signature (an approved document, so it waits for the human). The signature was
+  updated later, with the human's approval (collaboration log, Entry 27).
+- ADR 0011 (Consequences) says the burst tests "aren't committed yet". They were committed later,
+  in PR #12. The ADR is Accepted, so it isn't edited (AGENTS.md §5).
 - Not re-run: the full T8 suite and the other mutation checks (M1 to M10), because the rest of T8
   is still open.
 
@@ -242,7 +248,8 @@ restored. None is committed. M4 (a session-wide `SET`) was dropped before runnin
 
 ## 7. Still open
 
-1. Decide BUG-1, then fix it in T4 and re-run T8.
+1. Re-run the whole T8 suite on the BUG-1 fix. BUG-1 itself is decided (ADR 0011) and fixed
+   (PR #12).
 2. Decide F-1 and DM-1.
 3. Make T8-01 reliably contend (for example, fill the pool first), and repeat M1.
 4. `scripts/verify.sh` exit 0, the `project-code-review` pass, the collaboration-log entry, and the

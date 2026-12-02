@@ -142,8 +142,9 @@ public sealed class ParallelRaceTests(PostgresFixture fixture) : ConcurrencyTest
             // before it inserted. Recorded, not asserted: which way a round goes is down to timing.
             RoundsDecidedByTheConstraint,
             // Also from the server log: the rounds the two inserts waited for each other and
-            // PostgreSQL aborted one (ADR 0011). Recorded, not asserted. For T8-05 it is 0 if ADR 0011's
-            // open assumption holds that bookings with one key can't deadlock.
+            // PostgreSQL aborted one (ADR 0011). Recorded, not asserted. T8-05 records it for
+            // completeness only: its bookings share no vehicle, bay or technician, so it can't
+            // deadlock and can't test ADR 0011's same-key assumption (T4-25 pins that).
             RoundsEndedInADeadlock,
             RoundResults = Rounds.Select(round => new
             {

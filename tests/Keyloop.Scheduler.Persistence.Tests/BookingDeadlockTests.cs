@@ -97,8 +97,11 @@ public sealed class BookingDeadlockTests(PostgresFixture fixture) : IAsyncLifeti
     // Context). The other session's timeout is therefore set far above the booking's 1 s default,
     // so it never checks first: the booking is aborted as long as the cycle is closed within the
     // booking's 1 s, and the cycle is closed straight after the booking is seen to be blocked. No
-    // sleep decides the order. The other session's insert goes through once the booking has been
-    // aborted.
+    // sleep decides the order, but one timing assumption is left: less than 1 s passes between the
+    // booking blocking and the other session's insert arriving. If a stalled machine breaks it, the
+    // booking's only check finds no cycle and the test fails loudly (Busy at the harness's lock
+    // timeout); it can't pass wrongly. The other session's insert goes through once the booking has
+    // been aborted.
     private async Task<(BookingTransactionRequest Request, BookingTransactionResult Result)> ForceDeadlockAsync()
     {
         await fixture.AllowOwnerToSetAsync("deadlock_timeout");

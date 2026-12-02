@@ -246,11 +246,11 @@ and see the app session waiting on `Lock`, then disappear after `Busy`.
 - [ ] `project-code-review` in a fresh subagent with the diff, ADR 0005, ADR 0007 and data-model §5–6, §10 → no blocking findings. The reviewer checks V-21 explicitly.
 - [ ] AGENTS.md §8 report. Update the ADR 0007 open assumptions (exclusion waits; `lock_timeout` bounds implicit waits; `BeginTransactionAsync` level) with the observed result, as a log entry. The accepted ADR is not edited.
 
-## Open bugs
+## Bugs
 
-- **BUG-1** (found by T8-04, 2026-11-30; fixed in code 2026-12-02 under
-  [ADR 0011](../adr/0011-insert-deadlock-is-a-vehicle-conflict.md), awaiting review and the design
-  doc edits it lists): a same-vehicle race between two dealerships can end in `40P01` (deadlock)
+- **BUG-1, fixed** (found by T8-04, 2026-11-30; fixed 2026-12-02 under
+  [ADR 0011](../adr/0011-insert-deadlock-is-a-vehicle-conflict.md), with the design-doc edits it
+  lists, in PR #12): a same-vehicle race between two dealerships can end in `40P01` (deadlock)
   instead of `23P01`, and the loser got `500`. Details:
   [`test-results.md`](../verification/test-results.md#bug-1-a-same-vehicle-race-can-answer-500).
   Tests added with the fix:

@@ -72,6 +72,7 @@ Corrections go in a new entry that references the old one.
 | 2026-11-30 | 4 | ADR 0010 accepted: Postman collection run with Newman 6.2.3, as an optional smoke test against Compose ("execute the plan", in reply to the AI's three options after it reported the audit result) | Human (AI recommended) | Entry 20 |
 | 2026-11-30 | 4 | `init: true` for the API and migrator in Compose, to end the startup hang ("yes, apply option 1") | Human (AI recommended) | Entry 22 |
 | 2026-11-30 | 4 | T6 accepted, with a pull request ("yes accept t6"). Merge `compose-init-fix` into `postman-api-smoke-tests` after T6 is settled. Leave this log uncommitted for now | Human | Entry 23 |
+| 2026-12-02 | 4 | PR #12 review: the T8 tests keep their behavioural assertions in the PR gate and only record wall-clock thresholds (latency, lock-wait upper bounds) in the artifacts, instead of leaving `Category=Concurrency` out of CI | Human (AI recommended) | Entry 28 |
 
 ---
 
@@ -1072,3 +1073,37 @@ template placeholder). Mermaid diagrams were not rendered.
 - **Committed locally in two commits:** the BUG-1 fix (ADR, code, tests, design docs, ticket, this
   log), then the interim T8 work (concurrency tests, `test-results.md`, fixture helper), which is
   **not** a finished T8.
+
+### Entry 28 — PR #12 review follow-ups (corrects Entry 26)
+
+- **2026-12-02 · Claude Code.** The CI review on PR #12 (`claude-review` job) ran three times.
+  The human asked for its `[should-fix]` findings to be fixed and approved each push to the PR
+  branch.
+- **Correction to Entry 26:** Entry 26 says the deadlock test's second session "now waits 500 ms
+  longer before closing the cycle". That made the order likely, not certain. The review asked for
+  a deterministic order. The second session now runs `SET LOCAL deadlock_timeout = '30s'`
+  (allowed by a new `PostgresFixture.AllowOwnerToSetAsync`, which grants the owner role
+  `SET ON PARAMETER`), so it can't run its deadlock check first, and the delay is gone. One
+  assumption remains, stated in the test: the cycle closes within the booking's 1 s
+  `deadlock_timeout`. If it doesn't, the test fails; it can't pass wrongly.
+- **T8-04 evidence:** T8-04 and T8-05 now record `roundsEndedInADeadlock` from the server log. In
+  one Release run, T8-04 reached the deadlock path in 1 of 20 rounds; T8-05 in 0.
+- **CI timing:** the review found wall-clock thresholds gating every PR on shared runners. The AI
+  offered three options and recommended keeping behavioural assertions while recording the
+  thresholds. The human chose that (decision log). Upper bounds in T8-03, T8-07, T8-08, T8-09,
+  T8-14 and T8-15 are now recorded only; lower bounds that show the timeout ended a wait stay
+  (`test-results.md` section 5).
+- **Stale status text:** `test-results.md` and `T4-persistence.md` said the BUG-1 fix was
+  uncommitted or awaiting review. Updated to cite PR #12, not commit hashes: the repo
+  squash-merges, so branch commits aren't reachable from `main`. ADR 0011 says the
+  burst tests "aren't committed yet"; they now are, and this is recorded in `test-results.md`, not
+  in the Accepted ADR.
+- **Independent review before the last push:** fresh-subagent `project-code-review` of the whole
+  PR plus these edits: approve with changes. Taken: its one `[should-fix]` (the status lines first
+  cited commit hashes, which a squash merge would orphan), and two nits (T8-05's deadlock count
+  can't test the same-key assumption; the results date and the T4 "Open bugs" heading). Not
+  taken: giving `scheduler_app` a longer `deadlock_timeout` in the deadlock test. An earlier review
+  said a comment naming the remaining 1 s window was enough, and the test fails loudly if it's
+  missed.
+- **Verified:** see the commits on PR #12. Each push was preceded by `scripts/verify.sh` exit 0
+  (561 tests, none failed); the PR's Verify .NET check passed on the second push.
