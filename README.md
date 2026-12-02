@@ -1,0 +1,204 @@
+# The Unified Service Scheduler
+
+An HTTP API that books vehicle service appointments at dealerships. A booking is confirmed only if
+a service bay **and** a technician qualified for the service are both free for the whole service,
+and the confirmed appointment links the customer, vehicle, bay and technician. Concurrent requests
+for the same resources can't double-book them.
+
+It is the answer to [`docs/assessment-brief.md`](docs/assessment-brief.md). The scope decisions
+(API only, no authentication, seeded reference data) are in
+[`docs/design/requirements.md`](docs/design/requirements.md).
+
+**Stack:** .NET 10 Minimal API, PostgreSQL 18, Dapper and Npgsql, DbUp migrations, Docker Compose.
+
+## Prerequisites
+
+- **Docker** with Docker Compose, to run the system and the integration tests.
+- **.NET SDK 10.0.201** (pinned in [`global.json`](global.json)), only to build and test outside
+  Docker.
+- `curl` for the examples below.
+
+## Run
+
+From the repository root:
+
+```bash
+cp .env.example .env
+# Edit .env: replace each change-me with a password of your own (letters and digits only).
+docker compose up --build
+```
+
+Compose starts PostgreSQL, runs the migrator once (schema, roles' grants, seed data), then starts
+the API on <http://localhost:8080>. Add `-d` to run it in the background. The OpenAPI document is
+served at <http://localhost:8080/openapi/v1.json> and committed as
+[`docs/api/openapi.json`](docs/api/openapi.json).
+
+To stop: `docker compose down`. To also delete the database: `docker compose down -v`. The
+database's passwords are set only when its volume is created, so after changing `.env` run
+`docker compose down -v` first.
+
+If the API doesn't answer, look at `docker compose ps -a` and `docker compose logs api`. An API
+whose startup failed (for example, because the database wasn't reachable) exits and isn't
+restarted: fix the cause, then run `docker compose up -d` again.
+
+## Try it
+
+The seed data has fixed IDs ([`data-model.md`](docs/design/data-model.md) §8). Dealership **D1**
+(`…0d01`, `Europe/London`) is open Monday to Saturday 08:00–18:00, with bays B1 and B2 and
+technicians T1 (Oil Change and Brake Service), T2 and T3 (Oil Change). Customer **C1** (`…0c01`)
+owns vehicle **V1** (`…0e01`). Times need an offset; in January, London time is UTC.
+
+**Book** an Oil Change for V1 at D1, 09:00 on Monday 7 January 2030. Every booking needs an
+`Idempotency-Key` header holding a new UUID:
+
+```bash
+curl -i -X POST http://localhost:8080/appointments \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: 6f1d2c3b-4a59-4e8f-9a7b-0c1d2e3f4a5b' \
+  -d '{
+    "customerId": "00000000-0000-7000-8000-000000000c01",
+    "vehicleId": "00000000-0000-7000-8000-000000000e01",
+    "serviceTypeId": "00000000-0000-7000-8000-0000000005e1",
+    "dealershipId": "00000000-0000-7000-8000-000000000d01",
+    "startAt": "2030-01-07T09:00:00Z"
+  }'
+```
+
+It answers `201 Created`, with `Location: /appointments/<id>`, and the appointment. The `id` is
+new each time; the bay and technician are the first free ones (B1 and T1 when nothing else is
+booked):
+
+```http
+HTTP/1.1 201 Created
+Content-Type: application/json; charset=utf-8
+Location: /appointments/01a23514-40c2-7b37-983c-15b75f2c038d
+```
+
+```json
+{
+  "id": "01a23514-40c2-7b37-983c-15b75f2c038d",
+  "status": "Confirmed",
+  "customerId": "00000000-0000-7000-8000-000000000c01",
+  "vehicleId": "00000000-0000-7000-8000-000000000e01",
+  "dealershipId": "00000000-0000-7000-8000-000000000d01",
+  "serviceType": { "id": "00000000-0000-7000-8000-0000000005e1", "code": "OIL_CHANGE", "name": "Oil Change" },
+  "serviceBay": { "id": "00000000-0000-7000-8000-000000000b11", "code": "B1" },
+  "technician": { "id": "00000000-0000-7000-8000-000000000a11", "code": "T1" },
+  "startAt": "2030-01-07T09:00:00Z",
+  "endAt": "2030-01-07T10:00:00Z"
+}
+```
+
+Sending the **same request with the same key** again returns the same `201` and body: a client
+can retry safely. The same key with a different body gets `422 IDEMPOTENCY_KEY_REUSED`.
+
+**Fetch** it, with the `id` from the response:
+
+```bash
+curl -i http://localhost:8080/appointments/<id>
+```
+
+It returns `200` and the same body.
+
+**A booking that can't be made.** The same vehicle at the same time, with a new key:
+
+```bash
+curl -i -X POST http://localhost:8080/appointments \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: 0b6c4f9e-2d1a-4c3b-8e7f-5a6b7c8d9e0f' \
+  -d '{
+    "customerId": "00000000-0000-7000-8000-000000000c01",
+    "vehicleId": "00000000-0000-7000-8000-000000000e01",
+    "serviceTypeId": "00000000-0000-7000-8000-0000000005e1",
+    "dealershipId": "00000000-0000-7000-8000-000000000d01",
+    "startAt": "2030-01-07T09:30:00Z"
+  }'
+```
+
+V1 is already booked from 09:00 to 10:00, so this gets `409 Conflict`, even though bay B2 and
+technician T2 are free:
+
+```http
+HTTP/1.1 409 Conflict
+Content-Type: application/problem+json
+```
+
+```json
+{
+  "type": "/problems/slot-unavailable",
+  "title": "The requested time is not available",
+  "status": 409,
+  "detail": "The vehicle already has an appointment that overlaps this time.",
+  "code": "SLOT_UNAVAILABLE",
+  "errors": [{ "code": "VEHICLE_ALREADY_BOOKED", "field": "vehicleId" }],
+  "traceId": "00-b62fe599b414fb0bcc36b9773e60e879-761abf6d46130887-00"
+}
+```
+
+Every error is `application/problem+json` with a stable `code`, and a list of reasons in `errors`.
+The full list of statuses and codes is in [`api-contract.md`](docs/design/api-contract.md) §4–§5.
+
+For more cases, the Postman collection in [`tests/api/`](tests/api/README.md) runs the main
+acceptance examples against the running stack.
+
+## Test
+
+```bash
+./scripts/verify.sh
+```
+
+This is the gate that CI runs too. It restores, checks formatting, builds with warnings as errors,
+runs every test, checks the package pins, and checks that `docs/api/openapi.json` is current. The
+integration tests start their own PostgreSQL container with Testcontainers, so Docker must be
+running; the Compose stack doesn't need to be. `VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh`
+runs the unit tests only.
+
+Other checks, not part of the gate:
+
+| Command | What it checks |
+|---|---|
+| `dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests --filter-trait "Category=Volume" --explicit only` | Query plans and storage per row with 1.3 M appointments. Takes a few minutes |
+| `./scripts/clean-clone-check.sh` | A fresh clone of the committed code starts with Compose and books the example above. Set `CLEAN_CLONE_API_PORT` if port 8080 is taken |
+| `./scripts/check-startup-exit.sh` | A service whose startup fails ends its container (`init: true`) |
+| `./scripts/api-smoke.sh` | The Postman collection against a running stack ([`tests/api/`](tests/api/README.md)) |
+
+Results, with the machine they ran on, are in
+[`docs/verification/test-results.md`](docs/verification/test-results.md).
+
+## Layout
+
+```
+src/
+  Keyloop.Scheduler.Api          HTTP endpoints, request parsing, Problem Details, startup checks
+  Keyloop.Scheduler.Application  the booking use case and its ports
+  Keyloop.Scheduler.Domain       scheduling rules: interval, opening hours, allocation, fingerprint
+  Keyloop.Scheduler.Persistence  all SQL and the booking transaction
+  Keyloop.Scheduler.Migrator     one-shot job: schema, grants, seed data
+tests/                           one test project per src project, plus TestSupport and tests/api
+deploy/                          Dockerfiles and the PostgreSQL init script
+scripts/                         verify.sh and the checks above
+docs/                            design, ADRs, plan, verification
+```
+
+What each project may reference and the main interfaces are in
+[`code-layout.md`](docs/design/code-layout.md).
+
+## Design
+
+| Document | Contents |
+|---|---|
+| [`requirements.md`](docs/design/requirements.md) | Requirements, acceptance examples, assumptions |
+| [`capacity.md`](docs/design/capacity.md) | Load and storage estimate |
+| [`architecture.md`](docs/design/architecture.md) | Components, flows, concurrency, failure modes |
+| [`data-model.md`](docs/design/data-model.md) | Schema, constraints, the booking transaction, roles |
+| [`api-contract.md`](docs/design/api-contract.md) | Endpoints, statuses, error codes, idempotency |
+| [`code-layout.md`](docs/design/code-layout.md) | Projects and interfaces |
+| [`docs/adr/`](docs/adr/README.md) | Architecture decisions, 0001–0011 |
+| [`docs/plan/`](docs/plan/README.md) | Implementation tickets T0–T9 |
+| [`docs/verification/`](docs/verification/test-results.md) | Test results and [known limitations](docs/verification/known-limitations.md) |
+| [`docs/ai-collaboration.md`](docs/ai-collaboration.md) | How the work was done with AI, decision by decision |
+
+How bookings stay correct under concurrency, in short: each booking takes a per-dealership row lock,
+reads what is busy, picks a bay and technician, and inserts, all in one transaction. Exclusion
+constraints in PostgreSQL reject any overlap that gets past the lock
+([ADR 0005](docs/adr/0005-concurrency-per-dealership-lock-plus-exclusion-constraints.md)).
