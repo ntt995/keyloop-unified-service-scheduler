@@ -1,7 +1,9 @@
 # T9 — Hand-off (Phase 5)
 
-- **Status:** Implemented; awaiting independent review and human sign-off (2026-12-02). T8's interim
-  results are used as final, at the human's request · **Depends on:** T7, T8 · **Touches:**
+- **Status:** Implemented and independently reviewed (2026-12-02). **AC 5 is open** (F-T9-1, the
+  T2-12 check finds two test markers) and waits for the human's decision, as do the assumption
+  proposals (AC 8) and the Phase 5 sign-off. T8's interim results are used as final, at the human's
+  request · **Depends on:** T7, T8 · **Touches:**
   `tests/Keyloop.Scheduler.Api.Tests/Verification/`, `README.md`, `docs/verification/`,
   `docs/ai-collaboration.md`
 - **Design refs:** [`requirements.md`](../design/requirements.md) NFR-2, NFR-5, NFR-8; ADR
@@ -121,19 +123,19 @@ flowchart TD
 
 ## Steps
 
-- [ ] Write T9-01, run (pass expected; a failure is a bug against T4).
-- [ ] Write the volume fixture and T9-02 to T9-04; run with `--filter-trait "Category=Volume"`; record the plans and sizes.
-- [ ] Write `scripts/clean-clone-check.sh`; run T9-05, T9-06 and T9-08.
-- [ ] Write the README, `known-limitations.md`, and complete `test-results.md`.
-- [ ] Run T9-07 with a fresh subagent given only the README and a clean clone.
-- [ ] List assumption status proposals; ask the human; apply the approved ones and log them.
-- [ ] Run `scripts/verify.sh`: exit 0. Commit: `USC: T9 hand-off`.
+- [x] Write T9-01, run (pass expected; a failure is a bug against T4).
+- [x] Write the volume fixture and T9-02 to T9-04; run with `--filter-trait "Category=Volume" --explicit only` in `Persistence.Tests` (see the implementation record); record the plans and sizes.
+- [x] Write `scripts/clean-clone-check.sh`; run T9-05, T9-06 and T9-08 (T9-06 has two hits: F-T9-1).
+- [x] Write the README, `known-limitations.md`, and complete `test-results.md`.
+- [x] Run T9-07 with a fresh subagent given only the README and a clean clone.
+- [ ] List assumption status proposals (done: test-results §9); ask the human; apply the approved ones and log them.
+- [x] Run `scripts/verify.sh`: exit 0. Local commits on `phase5-t9-hand-off`.
 
 ## How to test
 
 ```bash
 ./scripts/verify.sh
-dotnet test tests/Keyloop.Scheduler.Api.Tests -- --filter-trait "Category=Volume"
+dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests --filter-trait "Category=Volume" --explicit only
 ./scripts/clean-clone-check.sh
 ./scripts/check-startup-exit.sh
 ```
@@ -143,9 +145,9 @@ Expected: verify passes; Volume tests pass and print plans; the clean-clone scri
 
 ## Definition of done
 
-- [ ] AC 1–9 hold; T9-01 to T9-08 run, with results in `test-results.md`.
-- [ ] Final `project-code-review` of the whole branch in a fresh subagent (requirements + all ADRs + design docs) → no blocking findings.
-- [ ] AGENTS.md §8 report as the closing section of `test-results.md`.
+- [ ] AC 1–9 hold; T9-01 to T9-08 run, with results in `test-results.md`. All run; **AC 5 open** (F-T9-1), AC 8 waits for the human.
+- [x] Final `project-code-review` of the whole branch in a fresh subagent (requirements + all ADRs + design docs) → no blocking findings.
+- [x] AGENTS.md §8 report as the closing section of `test-results.md`.
 - [ ] Human sign-off logged (AGENTS.md §3 Phase 5).
 
 ## Implementation record
@@ -160,7 +162,7 @@ Expected: verify passes; Volume tests pass and print plans; the clean-clone scri
 
 | ID | Where | Result (2026-12-02) |
 |---|---|---|
-| T9-01 | `Api.Tests/Verification/DurabilityTests.cs` | Pass. Fails with `404` if the restart replaces the container |
+| T9-01 | `Api.Tests/Verification/DurabilityTests.cs` | Pass. Fails with `404` if the restart replaces the container, and on its settings check without the durable fixture |
 | T9-02 | `Persistence.Tests/Volume/VolumeTests.cs` | Pass. Fails with statement 8 in the `OR` form |
 | T9-03 | same | Pass. Fails with a `lower(idempotency_key)` lookup |
 | T9-04 | same | 870 bytes per row, within C-11 (recorded) |
@@ -180,4 +182,4 @@ Expected: verify passes; Volume tests pass and print plans; the clean-clone scri
 | T9-05 | `CLEAN_CLONE_API_PORT` writes a `docker-compose.override.yml` (`!override`) in the clone | Port 8080 was taken by the human's own stack on this machine. With the default, the README's Compose file runs unchanged |
 | T9-08 | Run from a throwaway clone, under its own project name | The script rebuilds and retags the project's images, and the human's stack uses those names |
 | `VerificationArtifact` | Moved from `Api.Tests/Concurrency` to TestSupport | Both test projects write artifacts |
-| `PostgresFixture.RestartAsync` | New, in TestSupport | T9-01 needs it; outside the ticket's "Touches" list |
+| `PostgresFixture.RestartAsync`, `WithDurableSettings` | New, in TestSupport | T9-01 needs them; outside the ticket's "Touches" list. Testcontainers runs PostgreSQL with `fsync` and `synchronous_commit` off, so T9-01 turns them back on (found after the review) |

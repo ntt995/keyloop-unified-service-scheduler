@@ -14,7 +14,7 @@ It is the answer to [`docs/assessment-brief.md`](docs/assessment-brief.md). The 
 ## Prerequisites
 
 - **Docker** with Docker Compose. Running the system needs nothing else.
-- **.NET SDK 10.0.201** (pinned in [`global.json`](global.json)) for the tests:
+- **.NET SDK 10.0.201** or a later 10.0 SDK ([`global.json`](global.json)) for the tests:
   `scripts/verify.sh` builds and tests on your machine, and its integration tests start their own
   PostgreSQL in Docker.
 - `curl` for the examples below.
@@ -161,7 +161,7 @@ acceptance examples against the running stack.
 ```
 
 This is the gate that CI runs too. It restores, checks formatting, builds with warnings as errors,
-runs every test, checks the package pins, and checks that `docs/api/openapi.json` is current. The
+runs the tests (all but the opt-in volume tests below), checks the package pins, and checks that `docs/api/openapi.json` is current. The
 integration tests start their own PostgreSQL container with Testcontainers, so Docker must be
 running; the Compose stack doesn't need to be. `VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh`
 runs the unit tests only.
@@ -187,7 +187,8 @@ src/
   Keyloop.Scheduler.Domain       scheduling rules: interval, opening hours, allocation, fingerprint
   Keyloop.Scheduler.Persistence  all SQL and the booking transaction
   Keyloop.Scheduler.Migrator     one-shot job: schema, grants, seed data
-tests/                           one test project per src project, plus TestSupport and tests/api
+tests/                           a test project for each src project except the Migrator, plus
+                                 TestSupport and the Postman collection (tests/api)
 deploy/                          Dockerfiles and the PostgreSQL init script
 scripts/                         verify.sh and the checks above
 docs/                            design, ADRs, plan, verification

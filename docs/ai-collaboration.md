@@ -74,6 +74,7 @@ Corrections go in a new entry that references the old one.
 | 2026-11-30 | 4 | T6 accepted, with a pull request ("yes accept t6"). Merge `compose-init-fix` into `postman-api-smoke-tests` after T6 is settled. Leave this log uncommitted for now | Human | Entry 23 |
 | 2026-12-02 | 4 | PR #12 review: the T8 tests keep their behavioural assertions in the PR gate and only record wall-clock thresholds (latency, lock-wait upper bounds) in the artifacts, instead of leaving `Category=Concurrency` out of CI | Human (AI recommended) | Entry 28 |
 | 2026-12-02 | 5 | Do T9 with T8's interim results treated as final; F-1, DM-1 and T8's open items go into known limitations. The AI recommended starting only T9's parts that didn't depend on T8 | Human | Entry 29 |
+| 2026-12-02 | 5 | Record the TestSupport members added by T8 and T9 in `code-layout.md` §3.6 without an ADR | AI, under the human's 2026-11-30 rule for implementation-level changes | Entry 30 |
 
 ---
 
@@ -1136,3 +1137,27 @@ template placeholder). Mermaid diagrams were not rendered.
   ("Kerberos package removed from Alpine and Debian images").
 - **Verified:** `scripts/verify.sh` exit 0 (565 tests: 562 passed, 3 skipped). Details in
   `test-results.md` section 10.
+
+### Entry 30 — T9 independent review and follow-ups
+
+- **2026-12-02 · Claude Code.** A fresh-subagent `project-code-review` of the whole branch:
+  approve with changes, nothing blocking. It re-ran the T9-01 test and the password check itself,
+  and didn't run the Docker scripts or the volume tests (by instruction: the human's stack was
+  running).
+- **Taken:**
+  - The T9 ticket now says AC 5 is open (F-T9-1) and sign-off depends on the human's decision.
+  - L-14 corrected: the pass/fail T8 suite did run on the BUG-1 fix, three times in `verify.sh`
+    (2 passed, 1 failed on T8-15); what wasn't repeated is the measured runs and mutations.
+  - `code-layout.md` §3.6 lists the TestSupport members T8 and T9 added, recorded without an ADR
+    under the human's 2026-11-30 rule for implementation-level changes (test support only; no
+    accepted ADR contradicted).
+  - Smaller fixes: the indexes' share (71%, not 72%), README wording (SDK roll-forward, tests per
+    project, "every test"), the T9 commands, P-10 reworded to "confirmed, as an upper bound", two
+    more "not verified" items, the clean-clone script (a failed booking request now prints
+    `booking:` and `FAIL`; port range; base-10 numbers), and `SET TIME ZONE 'UTC'` in the volume
+    load.
+- **The review's durability nit found a real gap.** Asked to assert `synchronous_commit = on`, the
+  AI added the assertion and it failed: Testcontainers starts PostgreSQL with `fsync`,
+  `full_page_writes` and `synchronous_commit` off. The first T9-01 had passed on a server that
+  didn't flush commits. `PostgresFixture.WithDurableSettings()` now turns them back on for T9-01,
+  which asserts them. The other integration tests keep the fast settings.

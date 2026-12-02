@@ -267,7 +267,7 @@ Same machine as section 1 (2026-12-02): Apple M3, macOS 26.7.1, Docker Desktop e
 
 | Test | Result | Observed |
 |---|---|---|
-| T9-01 durability (NFR-2, V-41) | Pass | `201`; the app disposed; PostgreSQL stopped and started in the same container (`pg_postmaster_start_time()` later than before); a new app → `GET` `200`, body equal to the `201` body (JSON compare) |
+| T9-01 durability (NFR-2, V-41) | Pass | Server with the Compose durability settings (`fsync`, `synchronous_commit` on; see below). `201`; the app disposed; PostgreSQL stopped and started in the same container (`pg_postmaster_start_time()` later than before); a new app → `GET` `200`, body equal to the `201` body (JSON compare) |
 | T9-02 statement 8 at volume (V-33) | Pass | Dealership branch: Bitmap Index Scan on `appointment_dealership_period_ix`, 10 rows. Vehicle branch: Index Scan using `appointment_vehicle_no_overlap`. No Seq Scan on `appointment`. Execution 0.03 ms |
 | T9-03 replay lookup at volume (V-33) | Pass | Index Scan using `appointment_idempotency_key_uq`, 1 row. Execution 0.07–0.09 ms |
 | T9-04 storage per row (V-34) | Recorded | **870 bytes per appointment**, under C-11's 1 KB. Details below |
@@ -317,7 +317,7 @@ Same machine as section 1 (2026-12-02): Apple M3, macOS 26.7.1, Docker Desktop e
   | `appointment_idempotency_key_uq` | 100,925,440 | 77 |
   | `appointment_pkey` | 41,353,216 | 32 |
 
-  **Verdict:** within C-11 (1 KB). Indexes are 72% of the space. The four GiST indexes take 513
+  **Verdict:** within C-11 (1 KB). Indexes are 71% of the space. The four GiST indexes take 513
   of the 870 bytes. The rows were inserted in time order into empty indexes; a table that has
   seen years of inserts at many dealerships at once, with no `VACUUM FULL`, may be larger.
 - **Can the tests fail?** One Debug run with two temporary changes to `Sql.cs`, then restored:
@@ -331,9 +331,16 @@ Same machine as section 1 (2026-12-02): Apple M3, macOS 26.7.1, Docker Desktop e
   PostgreSQL again) and recomputes the connection strings, because the host port can change.
 - **Can it fail?** With `RestartAsync` changed to replace the container instead (a fresh data
   directory), the test failed with `404 APPOINTMENT_NOT_FOUND`. Restored afterwards.
+- **Durability settings (found after the review):** Testcontainers starts PostgreSQL with
+  `fsync`, `full_page_writes` and `synchronous_commit` **off** (`pg_settings` source: command
+  line), for speed. Every other integration test runs that way, which is fine for them, but the
+  first version of T9-01 did too, so its commits weren't flushed when the `201` was sent. T9-01 now
+  uses `PostgresFixture.WithDurableSettings()`, which turns the three back on as in the Compose
+  server (the image defaults, `postgresql.conf.sample`; the repo doesn't change them), and asserts
+  `fsync` and `synchronous_commit` are `on` in the app's own session. Without the new fixture
+  option the assertion fails (`off`).
 - **What it doesn't show:** the stop is graceful, so PostgreSQL writes everything before it
-  exits. A crash relies on the write-ahead log and `synchronous_commit = on`, which is the image's
-  default (`postgresql.conf.sample`) and isn't changed by the repo (known limitation L-15).
+  exits. A crash itself isn't simulated (known limitation L-15).
 
 ### Finding F-T9-1: T2-12's password check has two hits
 
@@ -388,7 +395,7 @@ and the tests that settle them are named in the plan's V-47 and V-50.
 | P-7 | architecture | One deployable and one datastore are enough; datastore capacity to confirm by load test | **stays open** | No load test at the peak rates of capacity §2.2 was run. T8 measured bursts and sequential latency only. Recorded as known limitation L-2 |
 | P-8 | architecture | No cloud hosting target; runs locally or in CI through containers | **confirmed** | T9-05 (clean clone under Compose) and the Verify .NET CI job on every PR |
 | P-9 | capacity C-11 | 1 KB stored per appointment, indexes included | **confirmed** | As P-4 |
-| P-10 | capacity C-18 | A turn takes 5–20 ms | **rejected, as too high** | Measured 0.6–3.8 ms per turn in Release, about 11–12 ms in the slowest Debug burst (section 3). The design's conclusions still hold, with more margin |
+| P-10 | capacity C-18 | A turn takes 5–20 ms | **confirmed, as an upper bound** | Measured 0.6–3.8 ms per turn in Release and 10.7–11.9 ms in the slowest Debug burst (section 3), on a busy laptop with the API in process. Nothing measured was above the range |
 | P-11 | capacity C-1 to C-10, C-13, C-14, C-17 | Network size, opening hours, durations, utilisation, attempts, reads, traffic window, peak factor, horizon, customers, attempts on a full day | **stay open** | Business inputs. No test can confirm them; they need a real customer's figures |
 
 ## 10. Assumptions, risks and verification (T9 report)
@@ -418,17 +425,25 @@ and the tests that settle them are named in the plan's V-47 and V-50.
 ### Verification
 - Ran: `./scripts/verify.sh` on `phase5-t9-hand-off` (Release) → exit 0: 565 tests, 562 passed,
   0 failed, 3 skipped (the explicit Volume tests); `pins OK: 8 pinned`; `openapi.json is current`;
-  `ALL CHECKS PASSED`. T9-01 runs in it.
+  `ALL CHECKS PASSED`. T9-01 runs in it. Run twice: before the review and after its fixes, with the
+  same counts.
 - Ran: `dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests --filter-trait
-  "Category=Volume" --explicit only` → 3 passed, twice (Debug; load 127 s and 103 s). Without
+  "Category=Volume" --explicit only` → 3 passed, three times (Debug; load 127, 103 and 103 s; the
+  last after the review's `SET TIME ZONE 'UTC'`, with the same 870 bytes per row). Without
   `--explicit only`: 3 skipped, no data loaded (5 s).
+- Ran: T9-01 with the durable-settings assertion on the old fixture → failed (`off`); with
+  `WithDurableSettings()` → passed.
 - Ran: the T9-01, T9-02 and T9-03 mutations (section 8) → each failed its test; restored, then
   passed again.
-- Ran: `CLEAN_CLONE_API_PORT=18080 ./scripts/clean-clone-check.sh` → `booking: 201`, exit 0.
+- Ran: `CLEAN_CLONE_API_PORT=18080 ./scripts/clean-clone-check.sh` → `booking: 201`, exit 0;
+  again after the review's script fixes with `CLEAN_CLONE_API_PORT=018080` (read as 18080) → the
+  same. Nothing of either run's project was left in Docker.
 - Ran: `./scripts/check-startup-exit.sh` from a throwaway clone → `STARTUP EXIT CHECK PASSED`,
   linux/arm64.
 - Ran: `git grep -nE "(PASSWORD|Password)=[^$]" -- ':!*.md' ':!.env.example'` → 2 hits (F-T9-1).
 - Ran: T9-07 in a fresh subagent; T8-15 alone 20 times in Release → 20 passed (F-T9-2).
 - Not verified: the volume tests in Release or at 1,000 dealerships; crash recovery (L-15); the
-  clean clone with an empty Docker build cache or on linux/amd64; the cause of F-T9-2. Each could
+  clean clone with an empty Docker build cache or on linux/amd64; the clean-clone script's
+  default path (port 8080, no override file), because the human's stack held 8080; the README as
+  edited after T9-07 wasn't followed again; the cause of F-T9-2. Each could
   be checked by running the same commands in those conditions.
