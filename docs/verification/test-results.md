@@ -272,7 +272,7 @@ Same machine as section 1 (2026-12-02): Apple M3, macOS 26.7.1, Docker Desktop e
 | T9-03 replay lookup at volume (V-33) | Pass | Index Scan using `appointment_idempotency_key_uq`, 1 row. Execution 0.07–0.09 ms |
 | T9-04 storage per row (V-34) | Recorded | **870 bytes per appointment**, under C-11's 1 KB. Details below |
 | T9-05 clean clone (V-11, NFR-8) | Pass | `scripts/clean-clone-check.sh` with `CLEAN_CLONE_API_PORT=18080` (the human's own stack had 8080): clone of `ef88f96`, generated `.env`, `docker compose up -d --build`, `booking: 201` (B1/T1), `CLEAN CLONE CHECK PASSED`, then nothing of the project left (containers, volume, network, images). The first run stopped at its own `.env` check, which also matched the comment lines of `.env.example`; fixed before the passing run. Docker's build cache was warm |
-| T9-06 no literal passwords (V-12) | **2 hits** | See finding F-T9-1 below |
+| T9-06 no literal passwords (V-12) | Pass, after a fix | First run: 2 hits, both test markers (finding F-T9-1 below). After the human chose to generate the markers at run time: no hits |
 | T9-07 README followed literally (AC 6) | Pass, with README fixes | A fresh subagent followed the README on a clean clone of `941d8b6` (port 18080 through an override file, the only deviation). Run, book, replay, key reuse (`422`), fetch (`200`) and the `409` all matched the README. `verify.sh`: first run **failed** on T8-15 (F-T9-2), second run passed (565 tests: 562 passed, 3 skipped). README fixed afterwards: the .NET SDK is needed for the tests, how to use another port, the expected `libgssapi_krb5` log lines, and that responses are shown formatted |
 | T9-08 startup exit (AC 9) | Pass | `STARTUP EXIT CHECK PASSED` on **linux/arm64**: `api` and `migrator` each exited with code 134 after a forced startup crash. Run from a throwaway clone with its own project name, so the human's stack and images were untouched; its images were removed afterwards |
 
@@ -352,9 +352,12 @@ tests/Keyloop.Scheduler.Persistence.Tests/PersistenceOptionsTests.cs:9:    priva
 
 - Neither is a credential. Each is a marker that two T4 tests use to check that a connection
   string's password is never echoed in an error or log. No server accepts it.
-- The check, as T2-12 wrote it, still fails. Options: generate the marker at run time in those two
-  tests (owner: T4), or exclude these two files from the check. **Not changed here:** it needs a
-  test change in T4's files, which is outside T9's scope. Awaiting the human's choice.
+- **Resolved 2026-12-02, by the human's choice:** the two tests now build their connection string
+  with `NpgsqlConnectionStringBuilder` and a marker made from a new `Guid` on each run, and assert
+  that this marker never appears. The check was not loosened.
+- Re-run: the same `git grep` → no hits (exit 1). The 20 tests of the two classes pass. With
+  `PersistenceOptions.ToString()` changed to return the connection string, the "never shows the
+  connection string" test fails, so the run-time marker still catches a leak.
 - No hit in the files T9 adds, `docker-compose.yml`, `deploy/` or `.github/`.
 
 ### Finding F-T9-2: T8-15 failed once in `verify.sh`, with a statement PostgreSQL cancelled
@@ -367,36 +370,62 @@ tests/Keyloop.Scheduler.Persistence.Tests/PersistenceOptionsTests.cs:9:    priva
   2501 ms), as expected. The second got **`500` after 2519 ms**: `57014 canceling statement due to
   user request`, "while locking tuple (0,1) in relation `dealership_booking_lock`", 10 ms after the
   first one's lock timeout. Expected was a second `503` (or F-1's longer wait).
-- **Not explained.** Nothing in the booking passes a cancellation token (`BookingTransaction` uses
-  `CancellationToken.None`), and the command timeout in this test is 6 s. "User request" means a
-  cancel request reached that backend, from Npgsql or another session. Which one sent it isn't
-  known.
+- **Bounded investigation, 2026-12-02 (at the human's request): cause not established.**
+  - *Ruled out, from the code:* the lock statement passes no cancellation token
+    (`BookingTransaction` uses `CancellationToken.None`), and neither timeout that could cancel it
+    was reached (command timeout 6 s, request timeout 15 s in this test). Nothing in `src/`,
+    `tests/`, `deploy/` or `scripts/` calls `pg_cancel_backend` or sets `statement_timeout` or
+    `transaction_timeout`. The three tests that call `pg_terminate_backend` are in
+    `Persistence.Tests`, against another container, and that function gives `57P01`, not `57014`.
+  - *Ruled out, from the PostgreSQL 18 source:* lock-wait logging as a wider window.
+    `log_lock_waits` is off by default (`guc_tables.c`) and the repo doesn't turn it on.
+  - *Still possible, consistent with the evidence, not shown:* a race inside PostgreSQL. A lock
+    timeout cancels by signalling its own backend, and PostgreSQL reports "lock timeout" only while
+    a flag is set (`postinit.c` `LockTimeoutHandler`; `postgres.c` `ProcessInterrupts`). If the
+    second waiter's timer fires just after its tuple lock is granted, between the wait loop's last
+    interrupt check and the timer being disarmed (`proc.c` `ProcSleep`), the cancel stays pending.
+    Re-arming the timer for the next wait, on the transaction (`XactLockTableWait`), clears the flag
+    (`timeout.c` `enable_timeout`), and the pending cancel is then reported as "user request".
+    The log line fits this: "while locking tuple" is the context of that transaction wait, and
+    2518 ms is about when the second waiter's first timer was due.
+  - *Not reproduced:* a throwaway program (scratchpad only, not in the repo) replayed the pattern
+    directly in SQL on a throwaway `postgres:18` (18.7) container: one session holds the row, two
+    waiters with `lock_timeout`, the second timer aimed at the moment the first waiter gives up.
+    It never sends a cancel. 2,800 trials: 400 idle, 400 with 16 CPU-bound sessions on 8 CPUs,
+    2,000 with the timers aligned under the same load. Every timeout was reported as `55P03`;
+    no `57014`. The window in the source is a few instructions wide, so this doesn't rule the race
+    out. It doesn't confirm it either.
+  - *Not examined:* whether Npgsql can send a cancel request for a connection from a token that
+    an earlier command in the same request used (the reference-data reads before the transaction
+    pass the request's token).
 - **How often:** 1 failure in 22 runs that we know of: the failing `verify.sh` run, the next one,
-  and 20 runs of T8-15 alone in Release (all passed; holders 2524–5025 ms, queued 1023–1050 ms).
-- **Owner:** T8 (test) or T4 (Persistence), once the cause is known. **Not changed in T9.** If it
-  is a product behaviour, a booking can get `500` instead of `503` while it waits for a lock. Known
-  limitation L-16.
+  and 20 runs of T8-15 alone in Release. Later passing runs are not evidence that it is gone.
+- **Owner:** T8 (test) or T4 (Persistence), once the cause is known. **Nothing changed**: no
+  retry, no mapping of `57014` to `503`, no change to T8-15. If it is a product behaviour, a booking
+  queued behind another can get `500` instead of `503`, which is the same two-wait situation as
+  F-1. Known limitation L-16.
 
-## 9. Proposed status for the open assumptions (T9 AC 8)
+## 9. Status of the open assumptions (T9 AC 8)
 
-Every assumption still `open` in `docs/design/`, with the proposed status and the result behind
-it. **Proposals only:** the documents are approved, so nothing is changed until the human approves
-each row. Assumptions in accepted ADRs aren't listed: an accepted ADR isn't edited (AGENTS.md §5),
-and the tests that settle them are named in the plan's V-47 and V-50.
+Every assumption that was still `open` in `docs/design/`, with the AI's proposal, the human's
+decision (2026-12-02) and the result behind it. The decisions are applied in the design documents
+named in "Where". Assumptions in accepted ADRs aren't listed: an accepted ADR isn't edited
+(AGENTS.md §5), and the tests that settle them are named in the plan's V-47 and V-50.
 
-| # | Where | Assumption (short) | Proposed | Evidence |
-|---|---|---|---|---|
-| P-1 | data-model, Assumptions | The 3000 ms lock timeout fits a 50-request burst (relies on C-18) | **confirmed** | Largest lock wait in any burst: 106 ms in Release, 524 ms in Debug (section 3). Holds only while holders let go quickly; a stuck lock is F-1 |
-| P-2 | data-model | Npgsql's `Timeout` bounds the wait for a pooled connection | **confirmed** | T8-15: with `Timeout` 1 s, queued requests failed after 1013–1078 ms (section 4, DM-1 input) |
-| P-3 | data-model | The API image has IANA time-zone data | **confirmed** | T9-05: the API started under Compose, so its start-up zone check passed, and booked at a `Europe/London` dealership |
-| P-4 | data-model | Storage per appointment stays near C-11's 1 KB with six indexes | **confirmed** | T9-04: 870 bytes per row at 1.31 M rows (section 8) |
-| P-5 | data-model | Idempotency keys are globally unique because clients send UUIDs | **confirmed, for the format** | The API accepts only a UUID as the key (T6 key-form tests, V-36). Whether clients generate them randomly can't be tested here; a collision with another body gets `422 IDEMPOTENCY_KEY_REUSED`, never another customer's appointment |
-| P-6 | api-contract | Bursts clear within about 1 s, so `Retry-After: 1` is sensible | **confirmed** | Every burst cleared in under 1 s, worst 596 ms (section 3, V-46) |
-| P-7 | architecture | One deployable and one datastore are enough; datastore capacity to confirm by load test | **stays open** | No load test at the peak rates of capacity §2.2 was run. T8 measured bursts and sequential latency only. Recorded as known limitation L-2 |
-| P-8 | architecture | No cloud hosting target; runs locally or in CI through containers | **confirmed** | T9-05 (clean clone under Compose) and the Verify .NET CI job on every PR |
-| P-9 | capacity C-11 | 1 KB stored per appointment, indexes included | **confirmed** | As P-4 |
-| P-10 | capacity C-18 | A turn takes 5–20 ms | **confirmed, as an upper bound** | Measured 0.6–3.8 ms per turn in Release and 10.7–11.9 ms in the slowest Debug burst (section 3), on a busy laptop with the API in process. Nothing measured was above the range |
-| P-11 | capacity C-1 to C-10, C-13, C-14, C-17 | Network size, opening hours, durations, utilisation, attempts, reads, traffic window, peak factor, horizon, customers, attempts on a full day | **stay open** | Business inputs. No test can confirm them; they need a real customer's figures |
+| # | Where | Assumption (short) | Proposed | Decided (human) | Evidence |
+|---|---|---|---|---|---|
+| P-1 | data-model, Assumptions | The 3000 ms lock timeout fits a 50-request burst (relies on C-18) | confirmed | **confirmed under the tested burst conditions**, with the F-1 qualification | Largest lock wait in any burst: 106 ms in Release, 524 ms in Debug (section 3). Holds only while holders let go quickly; a stuck lock is F-1 (L-10) |
+| P-2 | data-model | Npgsql's `Timeout` bounds the wait for a pooled connection | confirmed | **confirmed under the tested configuration and conditions** | T8-15: with `Timeout` 1 s, queued requests failed after 1013–1078 ms (section 4, DM-1 input) |
+| P-3 | data-model | The API image has IANA time-zone data | confirmed | **confirmed** | T9-05: the API started under Compose, so its start-up zone check passed, and booked at a `Europe/London` dealership |
+| P-4 | data-model | Storage per appointment stays near C-11's 1 KB with six indexes | confirmed | **confirmed** | T9-04: 870 bytes per row at 1.31 M rows (section 8) |
+| P-5a | data-model | The API accepts only a UUID as the key; a key reused with a different request gets `422` | confirmed, for the format | **confirmed** | The key-form cases of V-36 (T6); `Replay__SameKeyOtherVehicle__KeyReused`; T8's same key at two dealerships at once (one `201`, one `422 IDEMPOTENCY_KEY_REUSED`) |
+| P-5b | data-model | Clients generate globally unique keys | (part of P-5) | **stays open** | Can't be tested here: the API can't see how a client makes its UUIDs. The UUID check and the request fingerprint are not evidence that customers are isolated from each other, and no such isolation is claimed |
+| P-6 | api-contract | Bursts clear within about 1 s, so `Retry-After: 1` is sensible | confirmed | **confirmed for the tested workload**. `Retry-After` is a recommendation, not a guarantee of recovery time | Every burst cleared in under 1 s, worst 596 ms (section 3, V-46) |
+| P-7 | architecture | One deployable and one datastore are enough; datastore capacity to confirm by load test | stays open | **stays open** | No load test at the peak rates of capacity §2.2 was run. T8 measured bursts and sequential latency only. Known limitation L-2 |
+| P-8 | architecture | No cloud hosting target; runs locally or in CI through containers | confirmed | **confirmed** | T9-05 (clean clone under Compose) and the Verify .NET CI job on every PR |
+| P-9 | capacity C-11 | 1 KB stored per appointment, indexes included | confirmed | **confirmed** | As P-4 |
+| P-10 | capacity C-18 | A turn takes 5–20 ms | confirmed, as an upper bound | **confirmed as a conservative capacity-planning estimate under the tested conditions, not as a guaranteed upper bound.** The 5–20 ms estimate is kept | Measured 0.6–3.8 ms per turn in Release and 10.7–11.9 ms in the slowest Debug burst (section 3), on a busy laptop with the API in process |
+| P-11 | capacity C-1 to C-10, C-13, C-14, C-17 | Network size, opening hours, durations, utilisation, attempts, reads, traffic window, peak factor, horizon, customers, attempts on a full day | stay open | **stay open** | Business inputs. No test can confirm them; they need a real customer's figures |
 
 ## 10. Assumptions, risks and verification (T9 report)
 
@@ -419,8 +448,9 @@ and the tests that settle them are named in the plan's V-47 and V-50.
   choice of fix, then re-run T2-12.
 - **Unexplained cancel in T8-15 (F-T9-2):** low likelihood (1 in 22 known runs), medium impact: a
   PR gate fails now and then, and if the product can cause it, a waiting booking gets `500`
-  instead of `503`. Mitigation: investigate under T8/T4 (which session sends the cancel);
-  until then, re-run a failed gate and look for `57014` in the test's log.
+  instead of `503`. A bounded investigation didn't establish the cause (section 8). Mitigation:
+  investigate under T8/T4; a failed gate with `57014` in T8-15's log is this finding, and a
+  passing re-run doesn't show it is fixed.
 
 ### Verification
 - Ran: `./scripts/verify.sh` on `phase5-t9-hand-off` (Release) → exit 0: 565 tests, 562 passed,

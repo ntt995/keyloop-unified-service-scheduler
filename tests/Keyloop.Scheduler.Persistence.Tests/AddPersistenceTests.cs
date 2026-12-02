@@ -9,9 +9,18 @@ namespace Keyloop.Scheduler.Persistence.Tests;
 [Trait("Category", "Unit")]
 public class AddPersistenceTests
 {
+    // A new value each run, so no password is written in the repository (T2-12).
+    private static readonly string PasswordMarker = Guid.NewGuid().ToString("N");
+
     private static PersistenceOptions Valid() => new()
     {
-        ConnectionString = "Host=db;Database=scheduler;Username=scheduler_app;Password=not-to-be-echoed",
+        ConnectionString = new NpgsqlConnectionStringBuilder
+        {
+            Host = "db",
+            Database = "scheduler",
+            Username = "scheduler_app",
+            Password = PasswordMarker,
+        }.ConnectionString,
         LockTimeoutMs = 3000,
         CommandTimeoutSeconds = 11,
         MaxPoolSize = 12,
@@ -28,7 +37,7 @@ public class AddPersistenceTests
             () => services.AddPersistence(Valid() with { LockTimeoutMs = 0 }));
 
         Assert.Contains("LockTimeoutMs", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("not-to-be-echoed", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(PasswordMarker, error.Message, StringComparison.Ordinal);
         Assert.Empty(services);
     }
 

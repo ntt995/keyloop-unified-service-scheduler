@@ -125,10 +125,10 @@ flowchart TD
 
 - [x] Write T9-01, run (pass expected; a failure is a bug against T4).
 - [x] Write the volume fixture and T9-02 to T9-04; run with `--filter-trait "Category=Volume" --explicit only` in `Persistence.Tests` (see the implementation record); record the plans and sizes.
-- [x] Write `scripts/clean-clone-check.sh`; run T9-05, T9-06 and T9-08 (T9-06 has two hits: F-T9-1).
+- [x] Write `scripts/clean-clone-check.sh`; run T9-05, T9-06 and T9-08 (T9-06's two hits fixed: F-T9-1).
 - [x] Write the README, `known-limitations.md`, and complete `test-results.md`.
 - [x] Run T9-07 with a fresh subagent given only the README and a clean clone.
-- [ ] List assumption status proposals (done: test-results §9); ask the human; apply the approved ones and log them.
+- [x] List assumption status proposals; ask the human; apply the decisions and log them (test-results §9, 2026-12-02).
 - [x] Run `scripts/verify.sh`: exit 0. Local commits on `phase5-t9-hand-off`.
 
 ## How to test
@@ -167,7 +167,7 @@ Expected: verify passes; Volume tests pass and print plans; the clean-clone scri
 | T9-03 | same | Pass. Fails with a `lower(idempotency_key)` lookup |
 | T9-04 | same | 870 bytes per row, within C-11 (recorded) |
 | T9-05 | `scripts/clean-clone-check.sh` | `booking: 201`, exit 0 (with `CLEAN_CLONE_API_PORT=18080`) |
-| T9-06 | `git grep` from T2-12 | **2 hits**, both test markers (F-T9-1), awaiting the human |
+| T9-06 | `git grep` from T2-12 | First 2 hits, both test markers (F-T9-1). Markers now generated at run time (human's choice, 2026-12-02): no hits |
 | T9-07 | fresh subagent on a clean clone | Every README step worked as written. Four README gaps fixed afterwards. Its first `verify.sh` run failed on T8-15 (F-T9-2); the second passed |
 | T9-08 | `scripts/check-startup-exit.sh` | `STARTUP EXIT CHECK PASSED`, linux/arm64, both exit code 134 |
 

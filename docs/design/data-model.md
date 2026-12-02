@@ -2,6 +2,7 @@
 
 - **Status:** Approved (2026-11-29), including the 2026-11-29 revision (explicit transaction
   boundary, `QuerySingleAsync<int>` for the lock, missing-lock-row test). DM-2 and DM-3 resolved (§13).
+  Amended 2026-12-02: assumption statuses settled by the human after T9 verification (Assumptions).
   Amended 2026-12-02: §6 gains the `40P01` rows (human-approved; ADR 0011)
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md), [`capacity.md`](capacity.md),
@@ -518,14 +519,22 @@ The tests already listed in ADR 0005 and ADR 0007 stay. This design adds:
 
 ### Assumptions
 - The 3000 ms lock timeout fits a 50-request burst; it relies on C-18 (T = 5–20 ms, not measured)
-  — status: open (Phase 4 burst test)
-- Npgsql's `Timeout` bounds the wait for a pooled connection — status: open (not documented;
-  pool-exhaustion test)
-- The API's container image has IANA time-zone data — status: open (startup check)
+  — status: confirmed under the tested burst conditions (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: largest lock wait 106 ms in
+  Release, 524 ms in Debug). Qualified by F-1: the timeout bounds each lock acquisition, not a
+  queued booking's total wait (known limitation L-10)
+- Npgsql's `Timeout` bounds the wait for a pooled connection — status: confirmed under the tested
+  configuration and conditions (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: T8-15, `Timeout` 1 s, queued requests failed after
+  1013–1078 ms)
+- The API's container image has IANA time-zone data — status: confirmed (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: T9-05)
 - Storage per appointment stays near C-11's 1 KB, although the table now has six indexes (primary
-  key, unique key, three exclusion indexes and the dealership index) — status: open (measure at
-  volume in Phase 4)
-- Idempotency keys are globally unique because clients send UUIDs — status: open (API contract)
+  key, unique key, three exclusion indexes and the dealership index) — status: confirmed (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9:
+  870 bytes per row at 1.31 M rows, T9-04)
+- The API accepts only a UUID as the idempotency key, and a key already used with a different
+  request gets `422 IDEMPOTENCY_KEY_REUSED` — status: confirmed (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: the key-form cases of V-36,
+  `Replay__SameKeyOtherVehicle__KeyReused`, and T8's same key at two dealerships at once)
+- Clients generate idempotency keys that are globally unique — status: open (the API can't check
+  how a client makes its UUIDs). Neither the UUID check nor the request fingerprint is evidence
+  that one customer's requests are isolated from another's; no such isolation is claimed
 
 ### Risks
 - **Lock-row seed gap:** a dealership without a lock row can't be booked. Low likelihood, medium
