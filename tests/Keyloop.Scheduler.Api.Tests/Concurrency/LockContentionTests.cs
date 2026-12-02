@@ -39,8 +39,9 @@ public sealed class LockContentionTests(PostgresFixture fixture) : ConcurrencyTe
             LockWaitMs = lockWaitMs,
             LockTimeoutMs,
         });
+        // 201 shows the wait ended inside the timeout. The wait itself is only recorded.
         await IsCreatedAsync(response);
-        Assert.InRange(lockWaitMs, 1, LockTimeoutMs - 1);
+        Assert.True(lockWaitMs >= 1, "The booking didn't wait for the lock.");
     }
 
     [Fact]
@@ -61,7 +62,9 @@ public sealed class LockContentionTests(PostgresFixture fixture) : ConcurrencyTe
             LockTimeoutMs,
         });
         await IsBusyAsync(busy);
-        Assert.InRange(took, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(1500));
+        // Only the lower bound: it was the timeout that ended the wait, not an early release. The
+        // hold is 2 s, so a missing timeout shows as a 201 above.
+        Assert.True(took >= TimeSpan.FromMilliseconds(LockTimeoutMs), $"Busy after {took.TotalMilliseconds} ms.");
         Assert.Equal("Busy", Assert.Single(OutcomesFor(booking.Key)).State["Outcome"]);
         Assert.Equal(0, await CountForKeyAsync(booking.Key));
     }
@@ -83,8 +86,9 @@ public sealed class LockContentionTests(PostgresFixture fixture) : ConcurrencyTe
         }
 
         Assert.True(burst.D2SentDuringTheBurst, "The D1 burst was over before the D2 booking was sent.");
+        // 201 while D1's lock is held means D2 didn't wait for it: that wait would have ended in
+        // "busy". D2's lock wait and latency are recorded, not asserted.
         await IsCreatedAsync(burst.AtD2.Response);
-        Assert.InRange(LockWaitMs(burst.AtD2.Key), 0, 49);
         Assert.Equal(1, await CountAsync());
     }
 

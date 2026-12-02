@@ -213,6 +213,7 @@ Recommendation: **A**.
 | T8-12 | The client cancels once its booking is seen waiting, not after a fixed 100 ms. The cancelled call is awaited after the lock is released | A fixed delay might cancel before the transaction. TestServer doesn't complete a cancelled call until the server request ends, so awaiting it earlier kept the lock held until the booking timed out |
 | T8-15 | Command timeout 6 s, not 5 s | F-1: a holder can take 2 × 2500 ms, which races a 5 s command timeout |
 | T8-16 | Computed inside the T8-01 test | Avoids one test depending on another having run first |
+| T8-03, T8-07, T8-08, T8-09, T8-14, T8-15 | The wall-clock thresholds are recorded in the artifacts, not asserted: D2 lock wait 0–49 ms and latency < 500 ms, lock wait < timeout, 500–1500 ms for `BUSY`, the 2.5–5.5 s and 0.9–2 s upper bounds, p95 < 500 / 300 ms. Lower bounds that prove the timeout ended the wait stay | These tests run in the PR gate (`verify.sh`, Verify .NET) on shared runners, where a slow runner would fail a correct change (PR #12 review). The behaviour that makes each number meaningful is still asserted: `201` where a wait past the timeout would be `BUSY`, `BUSY` where a missing timeout would be `201`. ADR 0009 decision 6: the numbers are evidence for this machine |
 | T8-04, T8-05 | Also record how many rounds the constraint decided | Shows the race was reached. Needed `PostgresFixture.ReadServerLogAsync` in TestSupport, outside the ticket's "Touches" list |
 
 ## 6. Can the tests fail? (mutation checks)

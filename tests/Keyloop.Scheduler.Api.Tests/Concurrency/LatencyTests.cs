@@ -7,7 +7,9 @@ using Xunit;
 namespace Keyloop.Scheduler.Api.Tests.Concurrency;
 
 // NFR-4 as ADR 0009 decision 6 measures it: timed in process, one request at a time. The numbers
-// are evidence for the machine that ran them, without a network between client and app.
+// are evidence for the machine that ran them, without a network between client and app. They are
+// recorded, not asserted: this runs in the PR gate on shared runners, where a wall-clock threshold
+// would fail a correct change. The verdict against the targets is in the artifact.
 [Trait("Category", "Concurrency")]
 public sealed class LatencyTests(PostgresFixture fixture) : ConcurrencyTest(fixture)
 {
@@ -15,9 +17,12 @@ public sealed class LatencyTests(PostgresFixture fixture) : ConcurrencyTest(fixt
     private const int WarmUpBookings = 10;
     private const int TimedBookings = 200;
 
+    private const int BookingTargetP95Ms = 500;
+    private const int ReadTargetP95Ms = 300;
+
     [Fact]
     // T8-14 (AC 8, V-42).
-    public async Task Latency__TwoHundredBookingsAndReadsInSequence__P95WithinTheTargets()
+    public async Task Latency__TwoHundredBookingsAndReadsInSequence__AllSucceedAndP95Recorded()
     {
         UseApi();
         var bookings = await ArrangeBookingsAsync(WarmUpBookings + TimedBookings);
@@ -50,16 +55,16 @@ public sealed class LatencyTests(PostgresFixture fixture) : ConcurrencyTest(fixt
         {
             WarmUpRequests = WarmUpBookings * 2,
             Booking = bookingTimings,
-            BookingTargetP95Ms = 500,
+            BookingTargetP95Ms = BookingTargetP95Ms,
+            BookingP95WithinTarget = bookingTimings.P95Ms < BookingTargetP95Ms,
             Read = readTimings,
-            ReadTargetP95Ms = 300,
+            ReadTargetP95Ms = ReadTargetP95Ms,
+            ReadP95WithinTarget = readTimings.P95Ms < ReadTargetP95Ms,
             BookingMs = bookingMs.Select(Timings.Round),
             ReadMs = readMs.Select(Timings.Round),
         });
         Assert.Equal(TimedBookings, bookingTimings.Count);
         Assert.Equal(TimedBookings, readTimings.Count);
-        Assert.True(bookingTimings.P95Ms < 500, $"Booking p95 was {bookingTimings.P95Ms} ms.");
-        Assert.True(readTimings.P95Ms < 300, $"Read p95 was {readTimings.P95Ms} ms.");
     }
 
     // Free Oil Change slots, each for its own car: on the 12 open days from 2027-01-11 to

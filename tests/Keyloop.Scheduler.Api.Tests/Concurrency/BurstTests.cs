@@ -88,9 +88,9 @@ public sealed class BurstTests(PostgresFixture fixture) : ConcurrencyTest(fixtur
             D1LockWaitMs = LockWaitMs(atD1.Key),
         });
         await IsCreatedAsync(response);
+        // Not asserted: how long D2 took or waited. Had it waited for D1's lock, which is held until
+        // D2 has answered, it would have ended in "busy" after the lock timeout, not 201.
         Assert.True(d1StillWaiting, "The D1 booking finished while D1's lock was held.");
-        Assert.InRange(LockWaitMs(atD2.Key), 0, 49);
-        Assert.True(took < TimeSpan.FromMilliseconds(500), $"The D2 booking took {took.TotalMilliseconds} ms.");
         await IsCreatedAsync(d1Response);
     }
 
