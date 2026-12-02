@@ -1,6 +1,7 @@
 # Detailed Design: Code Layout and Interfaces
 
-- **Status:** Accepted (2026-11-29)
+- **Status:** Accepted (2026-11-29). Amended 2026-12-02: `InsertErrorMapper` and `InsertErrorKind`
+  rows (human-approved; ADR 0011)
 - **Date:** 2026-11-29
 - **Depends on:** [`architecture.md`](architecture.md), [`data-model.md`](data-model.md),
   [`api-contract.md`](api-contract.md); ADR [0001](../adr/0001-single-deployable-modular-monolith.md),
@@ -187,8 +188,8 @@ it's marked as an interface or a static class.
 | `PersistenceServiceCollectionExtensions` | `static IServiceCollection AddPersistence(this IServiceCollection services, PersistenceOptions options)` | Throws `InvalidOperationException`, without the connection string, if the options are not valid. Registers the options, one `NpgsqlDataSource` (pool and timeouts applied through `NpgsqlConnectionStringBuilder`) and the three port implementations. The host provides logging |
 | `AppointmentReader`, `ReferenceDataReader` | implement `IAppointmentReader`, `IReferenceDataReader` | Statements 1–3, fetch by ID |
 | `BookingTransaction` | implements `IBookingTransaction` | Statements 4–10 in **one method** (ADR 0007 rules 1–6). Whatever it throws carries `FailedTransactionLockWait` (§3.2) |
-| `InsertErrorMapper` | `static InsertErrorKind Classify(PostgresException e)`; `static BookingTransactionResult? MapAfterRelookup(InsertErrorKind kind, StoredBooking? stored, byte[] requestFingerprint, TimeSpan lockWait)` | ADR 0007 rule 4 / data-model §6, in one place. Pure, so every row is unit-testable. `null` means "unexpected" (`23505` with the key not stored): the caller logs an error and throws `UnexpectedInsertConflictException` |
-| `InsertErrorKind` | `enum { IdempotencyKeyUnique, VehicleOverlap, BayOrTechnicianOverlap, LockTimeout, OtherConstraint, Unexpected }` | |
+| `InsertErrorMapper` | `static InsertErrorKind Classify(PostgresException e, bool raisedByInsert)`; `static BookingTransactionResult? MapAfterRelookup(InsertErrorKind kind, StoredBooking? stored, byte[] requestFingerprint, TimeSpan lockWait)` | ADR 0007 rule 4 / data-model §6, in one place. Pure, so every row is unit-testable. `null` means "unexpected" (`23505` with the key not stored): the caller logs an error and throws `UnexpectedInsertConflictException` |
+| `InsertErrorKind` | `enum { IdempotencyKeyUnique, VehicleOverlap, InsertDeadlock, BayOrTechnicianOverlap, LockTimeout, OtherConstraint, Unexpected }` | `InsertDeadlock` is a `40P01` raised by statement 9 only (`raisedByInsert`), followed by the same key lookup as `VehicleOverlap` (ADR 0011) |
 | `LockProtocolViolationException`, `LockRowMissingException`, `UnexpectedInsertConflictException` | `sealed class … : Exception` | Thrown after rollback and logging. The Api maps them to `500` |
 | `Sql` | `internal static class` holding the SQL text constants, plus `static string SetLockTimeout(int milliseconds)` (formats with `CultureInfo.InvariantCulture`) | All SQL in one file, including the one literal (ADR 0007 rule 5) |
 

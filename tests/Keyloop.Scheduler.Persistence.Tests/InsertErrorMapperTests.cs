@@ -38,13 +38,29 @@ public class InsertErrorMapperTests
             sqlState: sqlState,
             constraintName: constraint);
 
-        Assert.Equal(expected, InsertErrorMapper.Classify(error).ToString());
+        Assert.Equal(expected, InsertErrorMapper.Classify(error, raisedByInsert: true).ToString());
+    }
+
+    [Theory]
+    // ADR 0011 rule 1: a deadlock is a vehicle conflict only if the insert raised it.
+    [InlineData(true, nameof(InsertErrorKind.InsertDeadlock))]
+    [InlineData(false, nameof(InsertErrorKind.Unexpected))]
+    public void Classify__DeadlockDetected__ConflictOnlyFromTheInsert(bool raisedByInsert, string expected)
+    {
+        var error = new PostgresException(
+            messageText: "deadlock detected",
+            severity: "ERROR",
+            invariantSeverity: "ERROR",
+            sqlState: "40P01");
+
+        Assert.Equal(expected, InsertErrorMapper.Classify(error, raisedByInsert).ToString());
     }
 
     [Theory]
     // T4-20
     [InlineData(nameof(InsertErrorKind.IdempotencyKeyUnique))]
     [InlineData(nameof(InsertErrorKind.VehicleOverlap))]
+    [InlineData(nameof(InsertErrorKind.InsertDeadlock))]
     public void MapAfterRelookup__StoredWithTheSameFingerprint__Replayed(string kind)
     {
         var stored = Stored([1, 2, 3]);
@@ -58,6 +74,7 @@ public class InsertErrorMapperTests
     // T4-20
     [InlineData(nameof(InsertErrorKind.IdempotencyKeyUnique))]
     [InlineData(nameof(InsertErrorKind.VehicleOverlap))]
+    [InlineData(nameof(InsertErrorKind.InsertDeadlock))]
     public void MapAfterRelookup__StoredWithADifferentFingerprint__KeyReused(string kind)
     {
         var result = Map(kind, Stored([1, 2, 4]));
@@ -72,11 +89,13 @@ public class InsertErrorMapperTests
         Assert.Null(Map(nameof(InsertErrorKind.IdempotencyKeyUnique), stored: null));
     }
 
-    [Fact]
-    // T4-20
-    public void MapAfterRelookup__VehicleOverlapAndNotStored__VehicleAlreadyBooked()
+    [Theory]
+    // T4-20, and ADR 0011 rule 2 for a deadlock on the insert.
+    [InlineData(nameof(InsertErrorKind.VehicleOverlap))]
+    [InlineData(nameof(InsertErrorKind.InsertDeadlock))]
+    public void MapAfterRelookup__VehicleConflictAndNotStored__VehicleAlreadyBooked(string kind)
     {
-        var result = Map(nameof(InsertErrorKind.VehicleOverlap), stored: null);
+        var result = Map(kind, stored: null);
 
         var unavailable = Assert.IsType<BookingTransactionResult.Unavailable>(result);
         Assert.Equal([AvailabilityReason.VehicleAlreadyBooked], unavailable.Reasons);

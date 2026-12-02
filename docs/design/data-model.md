@@ -1,7 +1,8 @@
 # Detailed Design: Data Model and Concurrency
 
 - **Status:** Approved (2026-11-29), including the 2026-11-29 revision (explicit transaction
-  boundary, `QuerySingleAsync<int>` for the lock, missing-lock-row test). DM-2 and DM-3 resolved (§13)
+  boundary, `QuerySingleAsync<int>` for the lock, missing-lock-row test). DM-2 and DM-3 resolved (§13).
+  Amended 2026-12-02: §6 gains the `40P01` rows (human-approved; ADR 0011)
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md), [`capacity.md`](capacity.md),
   [`architecture.md`](architecture.md) (all approved)
@@ -295,6 +296,8 @@ name, and what the caller sees.
 |---|---|---|
 | `23505` | `appointment_idempotency_key_uq` | Look up the key again: key-reuse error, or replay of the stored appointment |
 | `23P01` | `appointment_vehicle_no_overlap` | Look up the key again: key-reuse error if the key is stored, otherwise `VEHICLE_ALREADY_BOOKED` |
+| `40P01` | — (deadlock detected, **raised by statement 9, the insert**; the error names no constraint) | Same as the vehicle `23P01`: look up the key again, key-reuse error or replay if the key is stored, otherwise `VEHICLE_ALREADY_BOOKED`. Always logged as a warning. The other booking usually hasn't committed yet, so the answer is inferred ([ADR 0011](../adr/0011-insert-deadlock-is-a-vehicle-conflict.md)) |
+| `40P01` | — (raised by any other statement) | Unexpected: logged as an error, generic server error |
 | `23P01` | `appointment_bay_no_overlap`, `appointment_technician_no_overlap` | Lock-protocol bug: logged as an error, generic server error |
 | `55P03` | — (lock timeout on statement 6, or any implicit lock wait) | Retryable busy response |
 | `23503` / `23514` | Any `_fk` or `_ck` constraint | A bug (the API validates all of these first): logged as an error, generic server error |

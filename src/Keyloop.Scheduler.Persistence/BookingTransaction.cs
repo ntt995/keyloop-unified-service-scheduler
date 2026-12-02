@@ -21,6 +21,9 @@ internal sealed class BookingTransaction(
         // Runs only while statement 6 does. If that fails, it reads as the wait so far, and before
         // statement 6 it reads as zero.
         var waiting = new Stopwatch();
+        // True only while statement 9 runs. A 40P01 names no constraint, so this is how the error
+        // is known to come from the insert (ADR 0011 rule 1).
+        var inserting = false;
         try
         {
             var command = request.Command;
@@ -98,6 +101,7 @@ internal sealed class BookingTransaction(
                     request.Interval.EndUtc);
 
                 // Statement 9.
+                inserting = true;
                 await connection.ExecuteAsync(
                     Sql.InsertAppointment,
                     new
@@ -115,6 +119,7 @@ internal sealed class BookingTransaction(
                         request.Fingerprint,
                     },
                     transaction);
+                inserting = false;
 
                 // Statement 10. Only now is the booking confirmed (NFR-2).
                 await transaction.CommitAsync(CancellationToken.None);
@@ -125,7 +130,8 @@ internal sealed class BookingTransaction(
                 // Rolled back before anything else is done with the error (ADR 0007 rule 2b).
                 var rolledBack = await TryRollbackAsync(transaction, command.DealershipId, error);
                 var outcome =
-                    await OutcomeOfDatabaseErrorAsync(connection, request, error, rolledBack, waiting.Elapsed);
+                    await OutcomeOfDatabaseErrorAsync(
+                        connection, request, error, inserting, rolledBack, waiting.Elapsed);
                 if (outcome is null)
                 {
                     throw;
@@ -153,18 +159,27 @@ internal sealed class BookingTransaction(
         NpgsqlConnection connection,
         BookingTransactionRequest request,
         PostgresException error,
+        bool raisedByInsert,
         bool rolledBack,
         TimeSpan lockWait)
     {
         var dealershipId = request.Command.DealershipId;
-        var kind = InsertErrorMapper.Classify(error);
+        var kind = InsertErrorMapper.Classify(error, raisedByInsert);
         switch (kind)
         {
             case InsertErrorKind.LockTimeout:
                 BookingTransactionLog.LockTimedOut(logger, dealershipId, lockWait, error);
                 return new BookingTransactionResult.Busy(lockWait);
 
-            case InsertErrorKind.IdempotencyKeyUnique or InsertErrorKind.VehicleOverlap:
+            case InsertErrorKind.IdempotencyKeyUnique
+                or InsertErrorKind.VehicleOverlap
+                or InsertErrorKind.InsertDeadlock:
+                if (kind == InsertErrorKind.InsertDeadlock)
+                {
+                    // The answer is inferred, so it is always recorded (ADR 0011 rule 4).
+                    BookingTransactionLog.InsertDeadlocked(logger, dealershipId, error.SqlState, error);
+                }
+
                 if (!rolledBack)
                 {
                     // The conflict's own record. The failed rollback already has one.

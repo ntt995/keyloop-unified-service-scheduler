@@ -5,6 +5,7 @@ internal enum InsertErrorKind
 {
     IdempotencyKeyUnique,
     VehicleOverlap,
+    InsertDeadlock,
     BayOrTechnicianOverlap,
     LockTimeout,
     OtherConstraint,

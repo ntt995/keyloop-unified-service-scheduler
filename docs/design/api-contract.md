@@ -1,6 +1,7 @@
 # Detailed Design: API Contract
 
-- **Status:** Accepted (2026-11-29), with four details added at approval (§1, §2.2, §5.1)
+- **Status:** Accepted (2026-11-29), with four details added at approval (§1, §2.2, §5.1).
+  Amended 2026-12-02: §4 names the insert deadlock beside the vehicle `23P01` (human-approved; ADR 0011)
 - **Date:** 2026-11-29
 - **Depends on:** [`requirements.md`](requirements.md), [`architecture.md`](architecture.md),
   [`data-model.md`](data-model.md) (all approved)
@@ -157,7 +158,7 @@ by the human (2026-11-29).
 | Key used with a different request (replay lookup, under-lock check, or `23505`/`23P01` with the key stored by another request) | arch §3.2 rows 2 and 7; ADR 0007 rule 4 | `422` | `IDEMPOTENCY_KEY_REUSED` | `IDEMPOTENCY_KEY_REUSED` (field `Idempotency-Key`) |
 | Unknown reference; vehicle not the customer's; start in the past; outside opening hours | arch §3.2 rows 3–4 | `422` | `BOOKING_REJECTED` | `CUSTOMER_NOT_FOUND`, `VEHICLE_NOT_FOUND`, `VEHICLE_NOT_OWNED_BY_CUSTOMER`, `SERVICE_TYPE_NOT_FOUND`, `DEALERSHIP_NOT_FOUND`, `START_IN_PAST`, `OUTSIDE_OPENING_HOURS` |
 | No bay, no qualified technician, vehicle already booked (under the lock) | arch §3.2 row 5; FR-4 | `409` | `SLOT_UNAVAILABLE` | `NO_BAY_AVAILABLE`, `NO_QUALIFIED_TECHNICIAN_AVAILABLE`, `VEHICLE_ALREADY_BOOKED` |
-| `23P01` on the vehicle constraint, key not stored (other dealership won) | arch §3.2 row 6; ADR 0007 rule 4 | `409` | `SLOT_UNAVAILABLE` | `VEHICLE_ALREADY_BOOKED` |
+| `23P01` on the vehicle constraint, or `40P01` (deadlock) raised by the insert, key not stored (other dealership won, or is about to) | arch §3.2 row 6 and the deadlock row; ADR 0007 rule 4; ADR 0011 | `409` | `SLOT_UNAVAILABLE` | `VEHICLE_ALREADY_BOOKED` |
 | Lock timeout (`55P03`) | arch §3.2 "Lock"; ADR 0007 rule 4 | `503` + `Retry-After: 1` | `BUSY` | — |
 | `23P01` on bay or technician (lock-protocol bug); `23505` with the key not stored; any `_fk`/`_ck` violation; missing lock row; datastore down; HTTP request timeout; anything unexpected | arch §3.2 rows 8, 10; ADR 0007 rule 4; data-model §6, §10.2 | `500` | `INTERNAL_ERROR` | — |
 | Fetch: found / malformed ID / not found | arch §3.5 | `200` / `400` / `404` | — / `VALIDATION_FAILED` / `APPOINTMENT_NOT_FOUND` | — / `INVALID_UUID` / — |

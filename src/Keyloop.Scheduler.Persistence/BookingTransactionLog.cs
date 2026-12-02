@@ -55,6 +55,12 @@ internal static class BookingTransactionLog
             new EventId(2007, "BookingConflictLookupFailed"),
             "The key lookup after a conflict at dealership {DealershipId} (SQLSTATE {SqlState}, constraint {Constraint}) failed. The outcome is unknown, so the conflict is rethrown.");
 
+    private static readonly Action<ILogger, Guid, string, Exception?> InsertDeadlockedMessage =
+        LoggerMessage.Define<Guid, string>(
+            LogLevel.Warning,
+            new EventId(2008, "BookingInsertDeadlock"),
+            "The insert of a booking at dealership {DealershipId} was aborted by a deadlock (SQLSTATE {SqlState}). The key is looked up and, if nothing is stored, the booking is answered as a vehicle conflict without having seen the other booking commit (ADR 0011).");
+
     public static void LockTimedOut(ILogger logger, Guid dealershipId, TimeSpan lockWait, Exception error) =>
         Write(dealershipId, () =>
             LockTimedOutMessage(logger, dealershipId, (long)lockWait.TotalMilliseconds, error));
@@ -91,6 +97,9 @@ internal static class BookingTransactionLog
         ILogger logger, Guid dealershipId, string sqlState, string? constraint, Exception lookupFailure) =>
         Write(dealershipId, () =>
             ConflictLookupFailedMessage(logger, dealershipId, sqlState, constraint, lookupFailure));
+
+    public static void InsertDeadlocked(ILogger logger, Guid dealershipId, string sqlState, Exception error) =>
+        Write(dealershipId, () => InsertDeadlockedMessage(logger, dealershipId, sqlState, error));
 
     // Logging is telemetry, so it never changes the booking's outcome (code-layout §4), and a
     // logging provider that throws makes the log call throw. Standard error doesn't depend on the

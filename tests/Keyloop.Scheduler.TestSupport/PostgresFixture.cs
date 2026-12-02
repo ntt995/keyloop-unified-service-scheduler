@@ -94,6 +94,24 @@ public sealed class PostgresFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// Lets <c>scheduler_owner</c> change a superuser-only server setting for its own session, such
+    /// as <c>deadlock_timeout</c>. The owner is not a superuser (<c>01-roles.sh</c>), and the code
+    /// under test never uses it, so a test can tune its second session without touching the app's.
+    /// </summary>
+    public Task AllowOwnerToSetAsync(string parameter) =>
+        ExecuteAsSuperuserAsync($"GRANT SET ON PARAMETER {QuoteIdentifier(parameter)} TO {OwnerRole}");
+
+    /// <summary>
+    /// Everything the PostgreSQL server has logged since it started, every error it raised included.
+    /// It covers every database on the server, so compare two reads to see what happened between them.
+    /// </summary>
+    public async Task<string> ReadServerLogAsync()
+    {
+        var (stdout, stderr) = await Started().GetLogsAsync();
+        return stdout + stderr;
+    }
+
+    /// <summary>
     /// Creates a database on the same server and prepares it like the shared one: the database-level
     /// part of the init script, then the migrations. Dispose the result to drop it.
     /// </summary>
