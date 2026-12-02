@@ -94,6 +94,32 @@ public sealed class PostgresFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// Stops the server and starts it again in the same container, which keeps its data directory.
+    /// Docker may map a different host port afterwards, so read the connection strings again. Every
+    /// connection to the server is lost, so use it only on a fixture of the test's own.
+    /// </summary>
+    public async Task RestartAsync()
+    {
+        var container = Started();
+        string[] before = [OwnerConnectionString, AppConnectionString];
+        _ownerConnectionString = null;
+        _appConnectionString = null;
+
+        await container.StopAsync();
+        foreach (var connectionString in before)
+        {
+            // The pooled connections died with the server.
+            await using var connection = new NpgsqlConnection(connectionString);
+            NpgsqlConnection.ClearPool(connection);
+        }
+
+        // Testcontainers waits until the server accepts connections again.
+        await container.StartAsync();
+        _ownerConnectionString = ConnectionString(DatabaseName, OwnerRole, _ownerPassword);
+        _appConnectionString = ConnectionString(DatabaseName, AppRole, _appPassword);
+    }
+
+    /// <summary>
     /// Lets <c>scheduler_owner</c> change a superuser-only server setting for its own session, such
     /// as <c>deadlock_timeout</c>. The owner is not a superuser (<c>01-roles.sh</c>), and the code
     /// under test never uses it, so a test can tune its second session without touching the app's.

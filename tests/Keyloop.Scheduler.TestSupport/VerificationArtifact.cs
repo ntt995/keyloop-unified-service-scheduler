@@ -1,13 +1,13 @@
 using System.Text.Json;
 using Xunit;
 
-namespace Keyloop.Scheduler.Api.Tests.Concurrency;
+namespace Keyloop.Scheduler.TestSupport;
 
 /// <summary>
 /// Writes <c>artifacts/verification/&lt;test&gt;.json</c> under the repository root (git-ignored). A
 /// test writes it before it asserts, so a failed run leaves its numbers behind too.
 /// </summary>
-internal static class VerificationArtifact
+public static class VerificationArtifact
 {
     private static readonly JsonSerializerOptions Options = new()
     {
