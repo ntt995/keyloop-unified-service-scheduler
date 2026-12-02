@@ -15,7 +15,7 @@ public sealed class BookingTransactionLogTests
     public static TheoryData<string> LogMethods() => [.. Methods().Select(method => method.Name)];
 
     [Fact]
-    public void LogMethods__Found__AllEight() => Assert.Equal(8, Methods().Length);
+    public void LogMethods__Found__AllNine() => Assert.Equal(9, Methods().Length);
 
     [Theory]
     [MemberData(nameof(LogMethods))]

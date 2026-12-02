@@ -28,3 +28,4 @@ and its consequences. `AGENTS.md` §4 defines which decisions need one.
 | [0008](0008-openapi-document-generation.md) | Publish the API contract as an OpenAPI document generated from the code | Accepted | 2026-11-29 |
 | [0009](0009-test-strategy.md) | Test strategy: xUnit v3 on Microsoft Testing Platform, WebApplicationFactory, Testcontainers PostgreSQL | Accepted | 2026-11-29 |
 | [0010](0010-postman-newman-smoke-tests.md) | API smoke tests against the Compose stack: a Postman collection, run with Newman | Accepted | 2026-11-30 |
+| [0011](0011-insert-deadlock-is-a-vehicle-conflict.md) | A deadlock on the appointment insert is handled as a vehicle conflict | Accepted | 2026-11-30 |

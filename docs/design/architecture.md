@@ -1,6 +1,6 @@
 # High-Level Design — The Unified Service Scheduler
 
-- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance; amended 2026-11-29: Q-2 marked resolved (data-model §10.4)
+- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance; amended 2026-11-29: Q-2 marked resolved (data-model §10.4); amended 2026-12-02: §3.2 gains the insert-deadlock row (human-approved; ADR 0011)
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md) (approved), [`capacity.md`](capacity.md) (approved)
 - **Decisions:** each significant choice is an ADR (all `Accepted` 2026-11-28). This document links to them
@@ -160,6 +160,7 @@ preference.
 | Pick | No free bay, no free qualified technician, or the vehicle already booked | Rejection listing **every** failed constraint (FR-4) | Nothing |
 | Insert | Exclusion constraint violated on the vehicle, and K is **not** stored: another booking for the same vehicle at a *different* dealership committed first (ADR 0005) | Rejection `VEHICLE_ALREADY_BOOKED` | Nothing (transaction rolled back) |
 | Insert | Unique-key violation on K, or a vehicle exclusion violation, where K is **already stored** by another request: the same key was used at a different dealership, which committed first. One insert can break both constraints, and PostgreSQL reports only one, so the outcome is decided by looking up K again after rollback ([ADR 0007](../adr/0007-data-access-dapper-dbup-migration-job.md) rule 4) | Key-reuse error (key outcomes take precedence, following the booking order) | Nothing (transaction rolled back) |
+| Insert | Deadlock (`40P01`) raised by the insert: two bookings of one vehicle at different dealerships each found the other's uncommitted row ([ADR 0011](../adr/0011-insert-deadlock-is-a-vehicle-conflict.md)). The same lookup of K follows as for the vehicle exclusion violation: key outcomes first, otherwise `VEHICLE_ALREADY_BOOKED`. The other booking usually hasn't committed yet, so this answer is inferred, and each one is logged as a warning | Key-reuse error, replay, or rejection `VEHICLE_ALREADY_BOOKED` | Nothing (transaction rolled back) |
 | Insert | Exclusion constraint violated on a bay or technician: the lock protocol was broken (a bug, ADR 0005) | Generic server error with the correlation ID; logged as an error | Nothing (transaction rolled back) |
 | Lock | Lock not granted within the lock timeout (heavy burst) | "Busy, retry later" response | Nothing |
 | Any | Datastore unavailable or unexpected error | Generic server error with the correlation ID, no internals | Nothing |

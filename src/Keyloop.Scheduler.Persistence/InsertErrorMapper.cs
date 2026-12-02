@@ -15,28 +15,37 @@ internal static class InsertErrorMapper
     private const string BayConstraint = "appointment_bay_no_overlap";
     private const string TechnicianConstraint = "appointment_technician_no_overlap";
 
-    public static InsertErrorKind Classify(PostgresException e) => (e.SqlState, e.ConstraintName) switch
-    {
-        (PostgresErrorCodes.LockNotAvailable, _) => InsertErrorKind.LockTimeout,
-        (PostgresErrorCodes.UniqueViolation, IdempotencyKeyConstraint) => InsertErrorKind.IdempotencyKeyUnique,
-        (PostgresErrorCodes.ExclusionViolation, VehicleConstraint) => InsertErrorKind.VehicleOverlap,
-        (PostgresErrorCodes.ExclusionViolation, BayConstraint or TechnicianConstraint) =>
-            InsertErrorKind.BayOrTechnicianOverlap,
-        (PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.CheckViolation, _) =>
-            InsertErrorKind.OtherConstraint,
-        _ => InsertErrorKind.Unexpected,
-    };
+    /// <param name="raisedByInsert">
+    /// Whether statement 9 raised the error. A deadlock names no constraint, so only this tells one
+    /// from the insert (ADR 0011 rule 1) from a deadlock anywhere else, which stays unexpected.
+    /// </param>
+    public static InsertErrorKind Classify(PostgresException e, bool raisedByInsert) =>
+        (e.SqlState, e.ConstraintName) switch
+        {
+            (PostgresErrorCodes.LockNotAvailable, _) => InsertErrorKind.LockTimeout,
+            (PostgresErrorCodes.DeadlockDetected, _) when raisedByInsert => InsertErrorKind.InsertDeadlock,
+            (PostgresErrorCodes.UniqueViolation, IdempotencyKeyConstraint) => InsertErrorKind.IdempotencyKeyUnique,
+            (PostgresErrorCodes.ExclusionViolation, VehicleConstraint) => InsertErrorKind.VehicleOverlap,
+            (PostgresErrorCodes.ExclusionViolation, BayConstraint or TechnicianConstraint) =>
+                InsertErrorKind.BayOrTechnicianOverlap,
+            (PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.CheckViolation, _) =>
+                InsertErrorKind.OtherConstraint,
+            _ => InsertErrorKind.Unexpected,
+        };
 
     /// <summary>
-    /// The outcome of a unique-key or vehicle violation, decided by looking the key up again. One
-    /// insert can break both constraints and PostgreSQL reports only one, so the error alone never
-    /// decides. A stored key wins over availability, as in the booking order.
+    /// The outcome of a unique-key violation, a vehicle violation or a deadlock on the insert (ADR
+    /// 0011), decided by looking the key up again. One insert can break both constraints and
+    /// PostgreSQL reports only one, so the error alone never decides. A stored key wins over
+    /// availability, as in the booking order.
     /// </summary>
     /// <returns><c>null</c> if there is no such outcome: a unique violation with the key not stored.</returns>
     public static BookingTransactionResult? MapAfterRelookup(
         InsertErrorKind kind, StoredBooking? stored, byte[] requestFingerprint, TimeSpan lockWait)
     {
-        if (kind is not (InsertErrorKind.IdempotencyKeyUnique or InsertErrorKind.VehicleOverlap))
+        if (kind is not (InsertErrorKind.IdempotencyKeyUnique
+            or InsertErrorKind.VehicleOverlap
+            or InsertErrorKind.InsertDeadlock))
         {
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "This kind is not followed by a key lookup.");
         }
@@ -46,7 +55,7 @@ internal static class InsertErrorMapper
             return ForStoredKey(stored, requestFingerprint, lockWait);
         }
 
-        return kind == InsertErrorKind.VehicleOverlap
+        return kind is InsertErrorKind.VehicleOverlap or InsertErrorKind.InsertDeadlock
             ? new BookingTransactionResult.Unavailable([AvailabilityReason.VehicleAlreadyBooked], lockWait)
             : null;
     }

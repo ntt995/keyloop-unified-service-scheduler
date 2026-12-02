@@ -1028,3 +1028,47 @@ template placeholder). Mermaid diagrams were not rendered.
   - This log, Entries 6 to 25, is committed in PR #10. That changes the "do not commit it" answer
     in Entry 23.
 - **Not addressed:** the nit, a random-date helper copied seven times in the collection.
+
+### Entry 26 — BUG-1: ADR 0011 accepted and the fix written (uncommitted)
+
+- **2026-12-02 · Claude Code.** The human chose option A on 2026-11-30. The AI drafted
+  [ADR 0011](adr/0011-insert-deadlock-is-a-vehicle-conflict.md) and, when the human said it
+  made no sense that two dealerships should conflict, explained that the conflict is the **same
+  vehicle** booked at two dealerships at once (A-7), not the dealerships. The human then said
+  "ok option A" and, when asked for an explicit word, "accept ADR 0011".
+- **Corrected before acceptance:** the AI's draft said the 50-request burst tests would catch a
+  broken lock that this change could hide. They don't reliably: with the lock removed, T8-01
+  passed and T8-02 failed. The ADR now says so and points to the deterministic test T4-09.
+- **Done (working tree, not committed):** `InsertDeadlock` kind; `Classify` takes `raisedByInsert`
+  so only a `40P01` from statement 9 is mapped; a `BookingInsertDeadlock` warning (event 2008);
+  tests in `InsertErrorMapperTests`, `BookingDeadlockTests`, `BookingTransactionLogTests` and the
+  schema test T4-25. Tests were written first and failed to compile or run before the code.
+- **Verified:** Persistence tests 198 passed after the fix; `scripts/verify.sh` exit 0, 561 tests,
+  none failed, 0 warnings (twice after the last change to the tests; one earlier run failed, see
+  below); T8-04 in Debug, 20 of
+  20 runs passed (7 of 20 failed before). Mutation: with the insert-only condition removed, the new
+  test for a deadlock outside the insert fails; before that test existed, the mutation passed
+  everything.
+- **Flaky test found and fixed:** one full run failed because PostgreSQL aborted the test's own
+  session instead of the booking, which its documentation says can't be predicted. The AI's test
+  comment had assumed the earlier waiter always loses. The test's second session now waits 500 ms
+  longer before closing the cycle.
+- **Review:** fresh-subagent `project-code-review`: approve with changes, nothing blocking. Taken:
+  a log message that overstated the outcome. Not taken: a test for a deadlock plus a failed
+  rollback (optional; the path is shared with `23P01`).
+- **Still waiting for the human:** edits to approved design docs (`data-model.md` §6,
+  `architecture.md` §3.2, `api-contract.md` §4, `code-layout.md`), the commit, a push or PR, and
+  decisions on F-1 and DM-1.
+
+### Entry 27 — BUG-1: design documents amended and committed locally
+
+- **2026-12-02 · Claude Code.** The human approved the design-document edits and a local commit
+  ("approve on 1, 2"). The third item, F-1 and DM-1, was not decided, and a push or pull request
+  wasn't approved.
+- **Done:** the `40P01` rows added to `data-model.md` §6, `architecture.md` §3.2 and
+  `api-contract.md` §4, and the new `InsertErrorKind` member and `Classify` signature to
+  `code-layout.md` §3.2, each with an amendment note in its status line (ADR 0011 follow-ups).
+  Documentation only: `scripts/verify.sh` wasn't re-run after these edits, and no code changed.
+- **Committed locally in two commits:** the BUG-1 fix (ADR, code, tests, design docs, ticket, this
+  log), then the interim T8 work (concurrency tests, `test-results.md`, fixture helper), which is
+  **not** a finished T8.
