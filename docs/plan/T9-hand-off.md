@@ -1,6 +1,10 @@
 # T9 — Hand-off (Phase 5)
 
-- **Status:** Blocked on T7, T8 · **Depends on:** T7, T8 · **Touches:**
+- **Status:** Done; Phase 5 signed off by the human (2026-12-02), with follow-ups that are now
+  complete: F-T9-1 fixed (AC 5), assumption decisions applied (AC 8), F-T9-2 investigated (cause not
+  established), README checked again, clean-clone default path run. T8's interim results are used
+  as final, at the human's request. The follow-ups also touched `tests/…Persistence.Tests/` (F-T9-1)
+  and `docs/design/` (assumption statuses), with the human's approval · **Depends on:** T7, T8 · **Touches:**
   `tests/Keyloop.Scheduler.Api.Tests/Verification/`, `README.md`, `docs/verification/`,
   `docs/ai-collaboration.md`
 - **Design refs:** [`requirements.md`](../design/requirements.md) NFR-2, NFR-5, NFR-8; ADR
@@ -120,19 +124,19 @@ flowchart TD
 
 ## Steps
 
-- [ ] Write T9-01, run (pass expected; a failure is a bug against T4).
-- [ ] Write the volume fixture and T9-02 to T9-04; run with `--filter-trait "Category=Volume"`; record the plans and sizes.
-- [ ] Write `scripts/clean-clone-check.sh`; run T9-05, T9-06 and T9-08.
-- [ ] Write the README, `known-limitations.md`, and complete `test-results.md`.
-- [ ] Run T9-07 with a fresh subagent given only the README and a clean clone.
-- [ ] List assumption status proposals; ask the human; apply the approved ones and log them.
-- [ ] Run `scripts/verify.sh`: exit 0. Commit: `USC: T9 hand-off`.
+- [x] Write T9-01, run (pass expected; a failure is a bug against T4).
+- [x] Write the volume fixture and T9-02 to T9-04; run with `--filter-trait "Category=Volume" --explicit only` in `Persistence.Tests` (see the implementation record); record the plans and sizes.
+- [x] Write `scripts/clean-clone-check.sh`; run T9-05, T9-06 and T9-08 (T9-06's two hits fixed: F-T9-1).
+- [x] Write the README, `known-limitations.md`, and complete `test-results.md`.
+- [x] Run T9-07 with a fresh subagent given only the README and a clean clone.
+- [x] List assumption status proposals; ask the human; apply the decisions and log them (test-results §9, 2026-12-02).
+- [x] Run `scripts/verify.sh`: exit 0. Local commits on `phase5-t9-hand-off`.
 
 ## How to test
 
 ```bash
 ./scripts/verify.sh
-dotnet test tests/Keyloop.Scheduler.Api.Tests -- --filter-trait "Category=Volume"
+dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests --filter-trait "Category=Volume" --explicit only
 ./scripts/clean-clone-check.sh
 ./scripts/check-startup-exit.sh
 ```
@@ -142,7 +146,41 @@ Expected: verify passes; Volume tests pass and print plans; the clean-clone scri
 
 ## Definition of done
 
-- [ ] AC 1–9 hold; T9-01 to T9-08 run, with results in `test-results.md`.
-- [ ] Final `project-code-review` of the whole branch in a fresh subagent (requirements + all ADRs + design docs) → no blocking findings.
-- [ ] AGENTS.md §8 report as the closing section of `test-results.md`.
-- [ ] Human sign-off logged (AGENTS.md §3 Phase 5).
+- [x] AC 1–9 hold; T9-01 to T9-08 run, with results in `test-results.md`. AC 5 after the F-T9-1 fix; AC 8 with the human's decisions.
+- [x] Final `project-code-review` of the whole branch in a fresh subagent (requirements + all ADRs + design docs) → no blocking findings.
+- [x] AGENTS.md §8 report as the closing section of `test-results.md`.
+- [x] Human sign-off logged (AGENTS.md §3 Phase 5): 2026-12-02, decision log and Entry 31.
+
+## Implementation record
+
+- **Date:** 2026-12-02. Branch `phase5-t9-hand-off`, local commits only.
+- **T8 not finished:** asked how to proceed, the human chose to treat T8's interim results as final
+  and list what T8 left open as known limitations (L-9, L-10, L-14).
+- **Results:** [`test-results.md`](../verification/test-results.md) section 8; the assumption
+  proposals are section 9 and the §8 report section 10.
+
+### Test cases → evidence
+
+| ID | Where | Result (2026-12-02) |
+|---|---|---|
+| T9-01 | `Api.Tests/Verification/DurabilityTests.cs` | Pass. Fails with `404` if the restart replaces the container, and on its settings check without the durable fixture |
+| T9-02 | `Persistence.Tests/Volume/VolumeTests.cs` | Pass. Fails with statement 8 in the `OR` form |
+| T9-03 | same | Pass. Fails with a `lower(idempotency_key)` lookup |
+| T9-04 | same | 870 bytes per row, within C-11 (recorded) |
+| T9-05 | `scripts/clean-clone-check.sh` | `booking: 201`, exit 0 (with `CLEAN_CLONE_API_PORT=18080`) |
+| T9-06 | `git grep` from T2-12 | First 2 hits, both test markers (F-T9-1). Markers now generated at run time (human's choice, 2026-12-02): no hits |
+| T9-07 | fresh subagent on a clean clone | Every README step worked as written. Four README gaps fixed afterwards. Its first `verify.sh` run failed on T8-15 (F-T9-2); the second passed |
+| T9-08 | `scripts/check-startup-exit.sh` | `STARTUP EXIT CHECK PASSED`, linux/arm64, both exit code 134 |
+
+### Where the work differs from this ticket
+
+| What | Difference | Why |
+|---|---|---|
+| T9-02 to T9-04 | In `Persistence.Tests/Volume/`, not `Api.Tests/Verification/` | They must `EXPLAIN` the real `Sql.Overlapping` and `Sql.FindByKey`, which are internal to Persistence and visible to `Persistence.Tests` only. Copying the SQL into a test would let it drift |
+| Volume tests | `[Fact(Explicit = true)]`; run with `--explicit only` as well as the trait filter | "Opt-in" (ADR 0009 decision 9): `verify.sh` runs every category, and an explicit test is reported as skipped there (3 skips) without loading any data. The data is built on first use, not when the class fixture is created |
+| Volume size | 1.31 M rows (capacity §2.5's hot set) at the density of capacity §2.1, over 3 years at 28 dealerships | The 3-year table at 1,000 dealerships is 46.8 M rows, ~48 GB |
+| Plans | `EXPLAIN (ANALYZE, BUFFERS)` | Shows actual rows and timings as well as the plan |
+| T9-05 | `CLEAN_CLONE_API_PORT` writes a `docker-compose.override.yml` (`!override`) in the clone | Port 8080 was taken by the human's own stack on this machine. With the default, the README's Compose file runs unchanged |
+| T9-08 | Run from a throwaway clone, under its own project name | The script rebuilds and retags the project's images, and the human's stack uses those names |
+| `VerificationArtifact` | Moved from `Api.Tests/Concurrency` to TestSupport | Both test projects write artifacts |
+| `PostgresFixture.RestartAsync`, `WithDurableSettings` | New, in TestSupport | T9-01 needs them; outside the ticket's "Touches" list. Testcontainers runs PostgreSQL with `fsync` and `synchronous_commit` off, so T9-01 turns them back on (found after the review) |

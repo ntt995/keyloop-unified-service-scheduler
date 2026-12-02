@@ -30,6 +30,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     private readonly string _appPassword = NewPassword();
 
     private readonly string _image;
+    private readonly bool _durable;
 
     private PostgreSqlContainer? _container;
     private Exception? _startFailure;
@@ -42,7 +43,18 @@ public sealed class PostgresFixture : IAsyncLifetime
     }
 
     // Lets a test give an image that can't be started, to exercise the start-up failure path.
-    internal PostgresFixture(string image) => _image = image;
+    internal PostgresFixture(string image, bool durable = false)
+    {
+        _image = image;
+        _durable = durable;
+    }
+
+    /// <summary>
+    /// A server that writes commits to disk as the Compose one does. Testcontainers starts
+    /// PostgreSQL with <c>fsync</c>, <c>full_page_writes</c> and <c>synchronous_commit</c> off, for
+    /// speed; this turns them back on, for a test about durability (NFR-2).
+    /// </summary>
+    public static PostgresFixture WithDurableSettings() => new(Image, durable: true);
 
     /// <summary>Connects as <c>scheduler_owner</c>, for arranging data and faults. Never the code under test.</summary>
     public string OwnerConnectionString => _ownerConnectionString ?? throw NotAvailable();
@@ -91,6 +103,32 @@ public sealed class PostgresFixture : IAsyncLifetime
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("TRUNCATE scheduler.appointment", connection);
         await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// Stops the server and starts it again in the same container, which keeps its data directory.
+    /// Docker may map a different host port afterwards, so read the connection strings again. Every
+    /// connection to the server is lost, so use it only on a fixture of the test's own.
+    /// </summary>
+    public async Task RestartAsync()
+    {
+        var container = Started();
+        string[] before = [OwnerConnectionString, AppConnectionString];
+        _ownerConnectionString = null;
+        _appConnectionString = null;
+
+        await container.StopAsync();
+        foreach (var connectionString in before)
+        {
+            // The pooled connections died with the server.
+            await using var connection = new NpgsqlConnection(connectionString);
+            NpgsqlConnection.ClearPool(connection);
+        }
+
+        // Testcontainers waits until the server accepts connections again.
+        await container.StartAsync();
+        _ownerConnectionString = ConnectionString(DatabaseName, OwnerRole, _ownerPassword);
+        _appConnectionString = ConnectionString(DatabaseName, AppRole, _appPassword);
     }
 
     /// <summary>
@@ -154,6 +192,10 @@ public sealed class PostgresFixture : IAsyncLifetime
             .WithEnvironment("SCHEDULER_OWNER_PASSWORD", _ownerPassword)
             .WithEnvironment("SCHEDULER_APP_PASSWORD", _appPassword)
             .WithResourceMapping(FilePath.Of(FindInitScript().FullName), DirectoryPath.Of(InitScriptDirectory), fileMode: ExecutableByAll)
+            // Appended to the module's own arguments; for a repeated -c, PostgreSQL takes the last.
+            .WithCommand(_durable
+                ? ["-c", "fsync=on", "-c", "full_page_writes=on", "-c", "synchronous_commit=on"]
+                : [])
             .Build();
 
         await _container.StartAsync();

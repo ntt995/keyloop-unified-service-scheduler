@@ -73,6 +73,12 @@ Corrections go in a new entry that references the old one.
 | 2026-11-30 | 4 | `init: true` for the API and migrator in Compose, to end the startup hang ("yes, apply option 1") | Human (AI recommended) | Entry 22 |
 | 2026-11-30 | 4 | T6 accepted, with a pull request ("yes accept t6"). Merge `compose-init-fix` into `postman-api-smoke-tests` after T6 is settled. Leave this log uncommitted for now | Human | Entry 23 |
 | 2026-12-02 | 4 | PR #12 review: the T8 tests keep their behavioural assertions in the PR gate and only record wall-clock thresholds (latency, lock-wait upper bounds) in the artifacts, instead of leaving `Category=Concurrency` out of CI | Human (AI recommended) | Entry 28 |
+| 2026-12-02 | 5 | Do T9 with T8's interim results treated as final; F-1, DM-1 and T8's open items go into known limitations. The AI recommended starting only T9's parts that didn't depend on T8 | Human | Entry 29 |
+| 2026-12-02 | 5 | Record the TestSupport members added by T8 and T9 in `code-layout.md` §3.6 without an ADR | AI, under the human's 2026-11-30 rule for implementation-level changes | Entry 30 |
+| 2026-12-02 | 5 | F-T9-1: generate the two T4 test password markers at run time rather than exclude the files from T2-12's check | Human (AI offered both) | Entry 31 |
+| 2026-12-02 | 5 | Assumption statuses (test-results §9): P-1, P-2, P-6 and P-10 confirmed with stated limits; P-3, P-4, P-8, P-9 confirmed; P-5 split (format and collision handling confirmed, client-side uniqueness open, no cross-customer isolation inferred); P-7 and P-11 stay open. Accepted ADRs unchanged | Human (AI proposed; the human narrowed P-1, P-2, P-5, P-6 and P-10) | Entry 31 |
+| 2026-12-02 | 5 | F-1 and DM-1 stay as accepted known limitations | Human | Entry 31 |
+| 2026-12-02 | 5 | Phase 5 sign-off, with follow-ups: bounded F-T9-2 investigation without speculative fixes, a second fresh-reader README check, the clean-clone default path if possible without disturbing the human's stack | Human | Entry 31 |
 
 ---
 
@@ -1107,3 +1113,86 @@ template placeholder). Mermaid diagrams were not rendered.
   missed.
 - **Verified:** see the commits on PR #12. Each push was preceded by `scripts/verify.sh` exit 0
   (561 tests, none failed); the PR's Verify .NET check passed on the second push.
+
+### Entry 29 — T9 hand-off checks, README and final report
+
+- **2026-12-02 · Claude Code.** The human asked for T9. T8 was still interim, so the AI asked how
+  to proceed and recommended starting only the parts that didn't depend on T8. The human chose to
+  do T9 fully with T8's interim results treated as final (decision log). Branch
+  `phase5-t9-hand-off`, local commits only.
+- **Done:** the durability test (T9-01), explicit volume tests for plans and storage (T9-02 to
+  T9-04), `scripts/clean-clone-check.sh` (T9-05), the README, `known-limitations.md`, and the T9
+  part of `test-results.md` with proposals for the open assumptions (section 9).
+- **AI choices recorded as deviations** (T9 ticket, implementation record): volume tests in
+  `Persistence.Tests`, because the SQL is internal to Persistence; 1.31 M rows instead of the
+  46.8 M-row full table; the volume tests marked explicit so `verify.sh` never loads the data.
+- **The human's own Compose stack was running on port 8080** throughout. The AI left it alone: the
+  clean-clone check takes a port setting, and the startup-exit check and the README check ran from
+  throwaway clones under their own project names.
+- **Corrections during the work:** the clean-clone script's first run stopped at its own `.env`
+  check, which matched comment lines (fixed). A plan-test mutation run overwrote the recorded plans,
+  so the volume tests were run again on the restored code.
+- **Found and not fixed (outside T9, awaiting the human):** F-T9-1, T2-12's password check finds two
+  test markers; F-T9-2, T8-15 failed once because PostgreSQL cancelled a waiting booking's
+  statement ("user request"), cause unknown.
+- **README check (T9-07):** a fresh subagent followed it literally. Everything matched; it found
+  four gaps (SDK needed for tests, another port, expected `libgssapi_krb5` log lines, formatted
+  output), fixed afterwards. The `libgssapi_krb5` explanation was checked on Microsoft Learn
+  ("Kerberos package removed from Alpine and Debian images").
+- **Verified:** `scripts/verify.sh` exit 0 (565 tests: 562 passed, 3 skipped). Details in
+  `test-results.md` section 10.
+
+### Entry 30 — T9 independent review and follow-ups
+
+- **2026-12-02 · Claude Code.** A fresh-subagent `project-code-review` of the whole branch:
+  approve with changes, nothing blocking. It re-ran the T9-01 test and the password check itself,
+  and didn't run the Docker scripts or the volume tests (by instruction: the human's stack was
+  running).
+- **Taken:**
+  - The T9 ticket now says AC 5 is open (F-T9-1) and sign-off depends on the human's decision.
+  - L-14 corrected: the pass/fail T8 suite did run on the BUG-1 fix, three times in `verify.sh`
+    (2 passed, 1 failed on T8-15); what wasn't repeated is the measured runs and mutations.
+  - `code-layout.md` §3.6 lists the TestSupport members T8 and T9 added, recorded without an ADR
+    under the human's 2026-11-30 rule for implementation-level changes (test support only; no
+    accepted ADR contradicted).
+  - Smaller fixes: the indexes' share (71%, not 72%), README wording (SDK roll-forward, tests per
+    project, "every test"), the T9 commands, P-10 reworded to "confirmed, as an upper bound", two
+    more "not verified" items, the clean-clone script (a failed booking request now prints
+    `booking:` and `FAIL`; port range; base-10 numbers), and `SET TIME ZONE 'UTC'` in the volume
+    load.
+- **The review's durability nit found a real gap.** Asked to assert `synchronous_commit = on`, the
+  AI added the assertion and it failed: Testcontainers starts PostgreSQL with `fsync`,
+  `full_page_writes` and `synchronous_commit` off. The first T9-01 had passed on a server that
+  didn't flush commits. `PostgresFixture.WithDurableSettings()` now turns them back on for T9-01,
+  which asserts them. The other integration tests keep the fast settings.
+
+### Entry 31 — Phase 5 sign-off and the human's follow-ups
+
+- **2026-12-02 · Claude Code.** The human signed off Phase 5 and decided the open items: F-T9-1 by
+  generating the test markers at run time; the assumption statuses, with narrower wording than the
+  AI proposed for P-1, P-2, P-5 (split in two), P-6 and P-10; accepted ADRs unchanged; F-1 and DM-1
+  kept as accepted known limitations. The human also asked for a bounded F-T9-2 investigation
+  without speculative fixes, a second fresh-reader README check, the clean-clone default path if
+  possible without disturbing their stack, and clear statements of the durability and full-scale
+  plan limits (decision log).
+- **F-T9-1:** both tests build their connection string with `NpgsqlConnectionStringBuilder` and a
+  per-run `Guid` marker. The T2-12 check has no hits; a mutation that leaks the connection string
+  still fails the test.
+- **F-T9-2, bounded:** the code paths that could cancel the statement were ruled out, and the
+  PostgreSQL 18 source showed a possible race in `ProcSleep`. A throwaway program on a throwaway
+  `postgres:18` container ran 2,800 trials and never reproduced it. The AI first wrote L-16 as if
+  the app had been ruled out; the independent review pointed out that an Npgsql path was never
+  examined and that the log line fits any cancel, and the text now says so. Nothing was fixed.
+- **Clean-clone default path:** the human's stack held 8080, so the AI ran the script unchanged
+  inside a throwaway `docker:dind` container (own daemon and ports, empty build cache), then again
+  on the host after the stack had stopped. Both passed. The `docker:dind` image was pulled for this
+  one check; it isn't used by the project.
+- **README, second check:** a fresh subagent followed it on a clean clone; all 12 steps matched and
+  `verify.sh` passed. Its six small gaps were fixed afterwards.
+- **Independent review of the follow-up commit:** approve with changes. Taken: L-16 narrowed;
+  the closing report, T9 ticket, F-1/DM-1 wording and capacity C-18 made consistent with the
+  decisions; run counts reconciled (1 failure in 26 known runs of T8-15); source revision named.
+  **Left for the human:** DM-1 stays an open design question in data-model §13 (only its `500` is
+  accepted), and capacity's "revisit when a turn takes more than about 10 ms" trigger: Release
+  measured 0.6–3.8 ms, the slowest Debug burst 10.7–11.9 ms.
+- **Verified:** `scripts/verify.sh` exit 0 at the end (565 tests: 562 passed, 3 skipped).

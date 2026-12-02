@@ -1,3 +1,4 @@
+using Npgsql;
 using Xunit;
 
 namespace Keyloop.Scheduler.Persistence.Tests;
@@ -6,7 +7,11 @@ namespace Keyloop.Scheduler.Persistence.Tests;
 [Trait("Category", "Unit")]
 public class PersistenceOptionsTests
 {
-    private const string SecretConnectionString = "Host=db;Password=not-to-be-echoed";
+    // A new value each run, so no password is written in the repository (T2-12).
+    private static readonly string PasswordMarker = Guid.NewGuid().ToString("N");
+
+    private static readonly string SecretConnectionString =
+        new NpgsqlConnectionStringBuilder { Host = "db", Password = PasswordMarker }.ConnectionString;
 
     [Fact]
     // T4-21, and the data-model §10.2 values.
@@ -95,8 +100,8 @@ public class PersistenceOptionsTests
     {
         var options = new PersistenceOptions { ConnectionString = SecretConnectionString };
 
-        Assert.DoesNotContain("not-to-be-echoed", options.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("not-to-be-echoed", string.Join(' ', options.FindErrors()), StringComparison.Ordinal);
+        Assert.DoesNotContain(PasswordMarker, options.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(PasswordMarker, string.Join(' ', options.FindErrors()), StringComparison.Ordinal);
     }
 
     private static PersistenceOptions Valid() => new() { ConnectionString = "Host=db", LockTimeoutMs = 3000 };

@@ -1,6 +1,6 @@
 # High-Level Design — The Unified Service Scheduler
 
-- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance; amended 2026-11-29: Q-2 marked resolved (data-model §10.4); amended 2026-12-02: §3.2 gains the insert-deadlock row (human-approved; ADR 0011)
+- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance; amended 2026-11-29: Q-2 marked resolved (data-model §10.4); amended 2026-12-02: §3.2 gains the insert-deadlock row (human-approved; ADR 0011); amended 2026-12-02: assumption statuses settled by the human after T9 verification
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md) (approved), [`capacity.md`](capacity.md) (approved)
 - **Decisions:** each significant choice is an ADR (all `Accepted` 2026-11-28). This document links to them
@@ -299,12 +299,16 @@ never the repo (AGENTS.md §9).
 ---
 
 ### Assumptions
-- One deployable and one datastore are enough; datastore capacity is a hypothesis to confirm by
-  load test (capacity §3) — status: open
+- One deployable and one datastore are enough; datastore capacity is a hypothesis to confirm by load
+  test (capacity §3) — status: open (human, 2026-12-02; [test-results
+  §9](../verification/test-results.md#9-status-of-the-open-assumptions-t9-ac-8): no load test at the
+  peak rates of capacity §2.2 was run; known limitation L-2)
 - Client applications (customer app, staff tool) are out of scope; only the API is built —
   status: confirmed (requirements §8)
 - No cloud hosting target; the assessment runs locally or in CI through containers (ADR 0006) —
-  status: open
+  status: confirmed (human, 2026-12-02; [test-results
+  §9](../verification/test-results.md#9-status-of-the-open-assumptions-t9-ac-8): T9-05 and the CI
+  job)
 - Reference data does not change at runtime, so only appointment writes need concurrency control
   (A-10) — status: confirmed
 

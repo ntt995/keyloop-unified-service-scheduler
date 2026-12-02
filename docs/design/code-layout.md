@@ -56,6 +56,11 @@
     request, and the served document would then differ from the committed one.
   - `KeyloopProblem.Status` uses strict number handling, and `FieldError.Field` defaults to `null`,
     so the schema says what the API writes: an integer `status`, and an optional `field` (§3.4).
+- **Revised 2026-12-02** (T8 and T9, test support only, implementation level: no accepted ADR is
+  contradicted and no architectural semantics change): `PostgresFixture` gains
+  `AllowOwnerToSetAsync`, `ReadServerLogAsync` (T8), `RestartAsync` and `WithDurableSettings` (T9), and
+  `VerificationArtifact` moves from Api.Tests into TestSupport so both test projects can write
+  results (§3.6).
 
 This document covers Phase 3 item 5: how the four HLD components (`architecture.md` §2.2) and the
 migrator (ADR 0007) map to projects, namespaces and the interfaces between them. The Phase 4 tickets
@@ -230,12 +235,13 @@ it's marked as an interface or a static class.
 
 | Type | Signature | Notes |
 |---|---|---|
-| `PostgresFixture` | xUnit assembly fixture (`IAsyncLifetime`): `string OwnerConnectionString`, `string AppConnectionString`, `Task ResetAsync()`, `Task<IsolatedDatabase> CreateIsolatedDatabaseAsync()`; `record IsolatedDatabase(string Name, string OwnerConnectionString, string AppConnectionString) : IAsyncDisposable` (drops the database on dispose) | ADR 0009 rule 3 |
+| `PostgresFixture` | xUnit assembly fixture (`IAsyncLifetime`): `string OwnerConnectionString`, `string AppConnectionString`, `Task ResetAsync()`, `Task<IsolatedDatabase> CreateIsolatedDatabaseAsync()`; `record IsolatedDatabase(string Name, string OwnerConnectionString, string AppConnectionString) : IAsyncDisposable` (drops the database on dispose); `Task AllowOwnerToSetAsync(string parameter)`; `Task<string> ReadServerLogAsync()`; `Task RestartAsync()` (stops and starts the same container, then recomputes the connection strings); `static PostgresFixture WithDurableSettings()` (`fsync`, `full_page_writes`, `synchronous_commit` back on) | ADR 0009 rule 3. `RestartAsync` and `WithDurableSettings` are for a fixture of the test's own (T9-01) |
 | `FakeClock` | `sealed class FakeClock : TimeProvider`; `FakeClock(DateTimeOffset now)`; `void Set(DateTimeOffset now)`; `override DateTimeOffset GetUtcNow()`; `int UtcNowCalls` (count of `GetUtcNow` calls) | The call count lets T5 prove that a replay never reads the clock |
 | `CapturingLoggerProvider` | `IReadOnlyList<CapturedLog> Entries`; `CapturedLog(LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> State, string? TraceId, string Category, Exception? Exception)` | NFR-7 assertions |
 | `SeedIds` | `static class` with the seed UUIDs (T2) | |
 | `PgActivity` | `static Task WaitForBlockedAppSessionAsync(string appConnectionString, TimeSpan timeout)`; `static Task<int> CountIdleInTransactionAsync(string appConnectionString)` | Polls `pg_stat_activity` (`usename = 'scheduler_app'`, `wait_event_type = 'Lock'`), so two-session tests coordinate on real blocking, not sleeps. It connects as `scheduler_app`: PostgreSQL hides another role's `state` and `wait_event_type`, from the owner too (observed in T4) |
 | `TestData` | `static Task<(Guid CustomerId, Guid VehicleId)> AddCustomerWithVehicleAsync(string ownerConnectionString)`; `static Task InsertAppointmentAsync(string ownerConnectionString, …)` | Arranges data as the owner. The seed is not changed |
+| `VerificationArtifact` | `static Task WriteAsync(string testId, object measurements)` | Writes `artifacts/verification/<testId>.json` (git-ignored) for `test-results.md` (T8, T9) |
 
 Helpers that stay inside one test project are not listed here: `KeyloopApiFactory` and
 `ProblemAssert` (Api.Tests), `ParallelSender` (Api.Tests, T8) and the port fakes, including a

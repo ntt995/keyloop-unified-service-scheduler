@@ -29,3 +29,6 @@ obj/
 
 # --- Test result artifacts (docs/verification/test-results.md is written from them) ---
 artifacts/
+
+# --- Local Compose overrides (README: another API port) ---
+docker-compose.override.yml
