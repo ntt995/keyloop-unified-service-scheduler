@@ -30,6 +30,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     private readonly string _appPassword = NewPassword();
 
     private readonly string _image;
+    private readonly bool _durable;
 
     private PostgreSqlContainer? _container;
     private Exception? _startFailure;
@@ -42,7 +43,18 @@ public sealed class PostgresFixture : IAsyncLifetime
     }
 
     // Lets a test give an image that can't be started, to exercise the start-up failure path.
-    internal PostgresFixture(string image) => _image = image;
+    internal PostgresFixture(string image, bool durable = false)
+    {
+        _image = image;
+        _durable = durable;
+    }
+
+    /// <summary>
+    /// A server that writes commits to disk as the Compose one does. Testcontainers starts
+    /// PostgreSQL with <c>fsync</c>, <c>full_page_writes</c> and <c>synchronous_commit</c> off, for
+    /// speed; this turns them back on, for a test about durability (NFR-2).
+    /// </summary>
+    public static PostgresFixture WithDurableSettings() => new(Image, durable: true);
 
     /// <summary>Connects as <c>scheduler_owner</c>, for arranging data and faults. Never the code under test.</summary>
     public string OwnerConnectionString => _ownerConnectionString ?? throw NotAvailable();
@@ -180,6 +192,10 @@ public sealed class PostgresFixture : IAsyncLifetime
             .WithEnvironment("SCHEDULER_OWNER_PASSWORD", _ownerPassword)
             .WithEnvironment("SCHEDULER_APP_PASSWORD", _appPassword)
             .WithResourceMapping(FilePath.Of(FindInitScript().FullName), DirectoryPath.Of(InitScriptDirectory), fileMode: ExecutableByAll)
+            // Appended to the module's own arguments; for a repeated -c, PostgreSQL takes the last.
+            .WithCommand(_durable
+                ? ["-c", "fsync=on", "-c", "full_page_writes=on", "-c", "synchronous_commit=on"]
+                : [])
             .Build();
 
         await _container.StartAsync();

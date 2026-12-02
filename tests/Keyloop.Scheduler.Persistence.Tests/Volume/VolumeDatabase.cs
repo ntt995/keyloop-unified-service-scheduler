@@ -130,6 +130,10 @@ public sealed class VolumeDatabase(PostgresFixture fixture) : IAsyncDisposable
     // One statement per table, in foreign-key order. md5(text)::uuid must give the same IDs as
     // Md5Uuid above: both read the 32 hex digits of the hash in order.
     private const string LoadSql = """
+        -- Slot times are UTC wall-clock times, as SlotStart computes them. Adding an interval to a
+        -- timestamptz follows the session's time zone across DST, so fix it.
+        SET TIME ZONE 'UTC';
+
         INSERT INTO dealership (id, name, time_zone)
         SELECT md5('volume-d' || d)::uuid, 'Volume dealership ' || d, 'Europe/London'
         FROM generate_series(1, @dealerships) AS d;

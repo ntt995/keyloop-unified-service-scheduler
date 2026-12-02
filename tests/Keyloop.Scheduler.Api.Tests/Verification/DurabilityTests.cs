@@ -11,12 +11,13 @@ namespace Keyloop.Scheduler.Api.Tests.Verification;
 
 /// <summary>
 /// NFR-2: a <c>201</c> means the appointment is committed. This is the only test that restarts the
-/// database server, so it starts a server of its own instead of using the assembly's shared one.
+/// database server, so it starts a server of its own instead of using the assembly's shared one,
+/// with the durability settings of the Compose server rather than the test containers' fast ones.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class DurabilityTests : IAsyncLifetime
 {
-    private readonly PostgresFixture _database = new();
+    private readonly PostgresFixture _database = PostgresFixture.WithDurableSettings();
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -28,6 +29,10 @@ public sealed class DurabilityTests : IAsyncLifetime
     public async Task Get__AfterTheDatabaseAndTheAppRestart__ReturnsTheConfirmedAppointmentUnchanged()
     {
         var startedBefore = await ServerStartedAtAsync();
+        // A graceful stop writes everything out, so it can't tell a durable commit from one that
+        // isn't. What makes a 201 durable is these settings, as the app's own sessions see them.
+        Assert.Equal("on", await AppSettingAsync("fsync"));
+        Assert.Equal("on", await AppSettingAsync("synchronous_commit"));
         string created;
         string id;
         await using (var before = new KeyloopApiFactory(_database.AppConnectionString))
@@ -72,6 +77,12 @@ public sealed class DurabilityTests : IAsyncLifetime
         request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json");
         request.Headers.TryAddWithoutValidation("Idempotency-Key", Guid.NewGuid().ToString());
         return request;
+    }
+
+    private async Task<string?> AppSettingAsync(string name)
+    {
+        await using var connection = new NpgsqlConnection(_database.AppConnectionString);
+        return await connection.ExecuteScalarAsync<string>("SELECT current_setting(@name)", new { name });
     }
 
     private async Task<DateTime> ServerStartedAtAsync()

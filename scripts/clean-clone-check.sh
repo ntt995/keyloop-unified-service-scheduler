@@ -17,7 +17,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 API_PORT="${CLEAN_CLONE_API_PORT:-8080}"
 WAIT_SECONDS="${CLEAN_CLONE_WAIT_SECONDS:-120}"
 PROJECT="clean-clone-check-$$"
-BASE_URL="http://localhost:$API_PORT"
 
 # The README's example booking: C1's vehicle V1, an Oil Change at D1, 09:00 on a Monday in January
 # (London time is UTC then). The seed data's IDs are fixed (data-model §8).
@@ -35,6 +34,14 @@ for value in "$API_PORT" "$WAIT_SECONDS"; do
     exit 1
   fi
 done
+# Base 10, so a leading zero isn't read as octal.
+API_PORT=$((10#$API_PORT))
+WAIT_SECONDS=$((10#$WAIT_SECONDS))
+BASE_URL="http://localhost:$API_PORT"
+if ((API_PORT < 1 || API_PORT > 65535)); then
+  echo "FAIL: CLEAN_CLONE_API_PORT must be between 1 and 65535, not $API_PORT" >&2
+  exit 1
+fi
 
 for tool in git docker curl; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -118,7 +125,7 @@ status="$(curl -s -o "$response" -w '%{http_code}' --max-time 30 \
   -X POST "$BASE_URL/appointments" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid)" \
-  --data "$EXAMPLE_BOOKING")"
+  --data "$EXAMPLE_BOOKING" || true)"
 echo "booking: $status"
 cat "$response"
 echo
