@@ -299,13 +299,16 @@ never the repo (AGENTS.md §9).
 ---
 
 ### Assumptions
-- One deployable and one datastore are enough; datastore capacity is a hypothesis to confirm by
-  load test (capacity §3) — status: open (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: no load test at the peak rates of capacity §2.2
-  was run; known limitation L-2)
+- One deployable and one datastore are enough; datastore capacity is a hypothesis to confirm by load
+  test (capacity §3) — status: open (human, 2026-12-02; [test-results
+  §9](../verification/test-results.md#9-status-of-the-open-assumptions-t9-ac-8): no load test at the
+  peak rates of capacity §2.2 was run; known limitation L-2)
 - Client applications (customer app, staff tool) are out of scope; only the API is built —
   status: confirmed (requirements §8)
 - No cloud hosting target; the assessment runs locally or in CI through containers (ADR 0006) —
-  status: confirmed (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: T9-05 and the CI job)
+  status: confirmed (human, 2026-12-02; [test-results
+  §9](../verification/test-results.md#9-status-of-the-open-assumptions-t9-ac-8): T9-05 and the CI
+  job)
 - Reference data does not change at runtime, so only appointment writes need concurrency control
   (A-10) — status: confirmed
 

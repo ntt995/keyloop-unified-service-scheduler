@@ -35,7 +35,8 @@ served at <http://localhost:8080/openapi/v1.json> and committed as
 [`docs/api/openapi.json`](docs/api/openapi.json).
 
 **If port 8080 is taken,** create `docker-compose.override.yml` next to `docker-compose.yml`
-(it's git-ignored; Compose 2.24.4 or later reads `!override`), and use that port below:
+(it's git-ignored; Compose 2.24.4 or later reads `!override`), and use that port instead of 8080
+in every URL in this README, the OpenAPI one above included:
 
 ```yaml
 services:
@@ -51,18 +52,23 @@ database's passwords are set only when its volume is created, so after changing 
 If the API doesn't answer, look at `docker compose ps -a` and `docker compose logs api`. An API
 whose startup failed (for example, because the database wasn't reachable) exits and isn't
 restarted: fix the cause, then run `docker compose up -d` again. The first two lines of the API's
-and the migrator's logs, `Cannot load library libgssapi_krb5.so.2`, are expected: the .NET base
-image has no Kerberos library, and nothing here uses Kerberos.
+and the migrator's logs are expected: `Cannot load library libgssapi_krb5.so.2` and
+`Error: libgssapi_krb5.so.2: cannot open shared object file: No such file or directory`. The .NET
+base image has no Kerberos library, and nothing here uses Kerberos. The API also logs an information
+line starting `No action descriptors found` on the first request; requests are served normally.
 
 ## Try it
 
-The seed data has fixed IDs ([`data-model.md`](docs/design/data-model.md) §8). Dealership **D1**
+The seed data has fixed IDs, all listed in
+[`0003_seed_reference_data.sql`](src/Keyloop.Scheduler.Migrator/Scripts/0003_seed_reference_data.sql)
+(described in [`data-model.md`](docs/design/data-model.md) §8). Dealership **D1**
 (`…0d01`, `Europe/London`) is open Monday to Saturday 08:00–18:00, with bays B1 and B2 and
 technicians T1 (Oil Change and Brake Service), T2 and T3 (Oil Change). Customer **C1** (`…0c01`)
 owns vehicle **V1** (`…0e01`). Times need an offset; in January, London time is UTC.
 
 **Book** an Oil Change for V1 at D1, 09:00 on Monday 7 January 2030. Every booking needs an
-`Idempotency-Key` header holding a new UUID:
+`Idempotency-Key` header holding a new UUID. The examples use fixed keys so you can repeat them; on
+a database that has already seen a key, the request is a replay (below), not a new booking:
 
 ```bash
 curl -i -X POST http://localhost:8080/appointments \
@@ -102,8 +108,10 @@ Location: /appointments/01a23514-40c2-7b37-983c-15b75f2c038d
 }
 ```
 
-Sending the **same request with the same key** again returns the same `201` and body: a client
-can retry safely. The same key with a different body gets `422 IDEMPOTENCY_KEY_REUSED`.
+Sending the **same request with the same key** again (run the command above a second time)
+returns the same `201` and body: a client can retry safely. The same key with a different body,
+for example the command above with `"startAt": "2030-01-07T11:00:00Z"`, gets
+`422 IDEMPOTENCY_KEY_REUSED`.
 
 **Fetch** it, with the `id` from the response:
 
@@ -161,7 +169,7 @@ acceptance examples against the running stack.
 ```
 
 This is the gate that CI runs too. It restores, checks formatting, builds with warnings as errors,
-runs the tests (all but the opt-in volume tests below), checks the package pins, and checks that `docs/api/openapi.json` is current. The
+runs the tests (all but the opt-in volume tests below, which show as `skipped: 3`), checks the package pins, and checks that `docs/api/openapi.json` is current. The
 integration tests start their own PostgreSQL container with Testcontainers, so Docker must be
 running; the Compose stack doesn't need to be. `VERIFY_SKIP_INTEGRATION=1 ./scripts/verify.sh`
 runs the unit tests only.

@@ -75,6 +75,10 @@ Corrections go in a new entry that references the old one.
 | 2026-12-02 | 4 | PR #12 review: the T8 tests keep their behavioural assertions in the PR gate and only record wall-clock thresholds (latency, lock-wait upper bounds) in the artifacts, instead of leaving `Category=Concurrency` out of CI | Human (AI recommended) | Entry 28 |
 | 2026-12-02 | 5 | Do T9 with T8's interim results treated as final; F-1, DM-1 and T8's open items go into known limitations. The AI recommended starting only T9's parts that didn't depend on T8 | Human | Entry 29 |
 | 2026-12-02 | 5 | Record the TestSupport members added by T8 and T9 in `code-layout.md` §3.6 without an ADR | AI, under the human's 2026-11-30 rule for implementation-level changes | Entry 30 |
+| 2026-12-02 | 5 | F-T9-1: generate the two T4 test password markers at run time rather than exclude the files from T2-12's check | Human (AI offered both) | Entry 31 |
+| 2026-12-02 | 5 | Assumption statuses (test-results §9): P-1, P-2, P-6 and P-10 confirmed with stated limits; P-3, P-4, P-8, P-9 confirmed; P-5 split (format and collision handling confirmed, client-side uniqueness open, no cross-customer isolation inferred); P-7 and P-11 stay open. Accepted ADRs unchanged | Human (AI proposed; the human narrowed P-1, P-2, P-5, P-6 and P-10) | Entry 31 |
+| 2026-12-02 | 5 | F-1 and DM-1 stay as accepted known limitations | Human | Entry 31 |
+| 2026-12-02 | 5 | Phase 5 sign-off, with follow-ups: bounded F-T9-2 investigation without speculative fixes, a second fresh-reader README check, the clean-clone default path if possible without disturbing the human's stack | Human | Entry 31 |
 
 ---
 
@@ -1161,3 +1165,34 @@ template placeholder). Mermaid diagrams were not rendered.
   `full_page_writes` and `synchronous_commit` off. The first T9-01 had passed on a server that
   didn't flush commits. `PostgresFixture.WithDurableSettings()` now turns them back on for T9-01,
   which asserts them. The other integration tests keep the fast settings.
+
+### Entry 31 — Phase 5 sign-off and the human's follow-ups
+
+- **2026-12-02 · Claude Code.** The human signed off Phase 5 and decided the open items: F-T9-1 by
+  generating the test markers at run time; the assumption statuses, with narrower wording than the
+  AI proposed for P-1, P-2, P-5 (split in two), P-6 and P-10; accepted ADRs unchanged; F-1 and DM-1
+  kept as accepted known limitations. The human also asked for a bounded F-T9-2 investigation
+  without speculative fixes, a second fresh-reader README check, the clean-clone default path if
+  possible without disturbing their stack, and clear statements of the durability and full-scale
+  plan limits (decision log).
+- **F-T9-1:** both tests build their connection string with `NpgsqlConnectionStringBuilder` and a
+  per-run `Guid` marker. The T2-12 check has no hits; a mutation that leaks the connection string
+  still fails the test.
+- **F-T9-2, bounded:** the code paths that could cancel the statement were ruled out, and the
+  PostgreSQL 18 source showed a possible race in `ProcSleep`. A throwaway program on a throwaway
+  `postgres:18` container ran 2,800 trials and never reproduced it. The AI first wrote L-16 as if
+  the app had been ruled out; the independent review pointed out that an Npgsql path was never
+  examined and that the log line fits any cancel, and the text now says so. Nothing was fixed.
+- **Clean-clone default path:** the human's stack held 8080, so the AI ran the script unchanged
+  inside a throwaway `docker:dind` container (own daemon and ports, empty build cache), then again
+  on the host after the stack had stopped. Both passed. The `docker:dind` image was pulled for this
+  one check; it isn't used by the project.
+- **README, second check:** a fresh subagent followed it on a clean clone; all 12 steps matched and
+  `verify.sh` passed. Its six small gaps were fixed afterwards.
+- **Independent review of the follow-up commit:** approve with changes. Taken: L-16 narrowed;
+  the closing report, T9 ticket, F-1/DM-1 wording and capacity C-18 made consistent with the
+  decisions; run counts reconciled (1 failure in 26 known runs of T8-15); source revision named.
+  **Left for the human:** DM-1 stays an open design question in data-model §13 (only its `500` is
+  accepted), and capacity's "revisit when a turn takes more than about 10 ms" trigger: Release
+  measured 0.6–3.8 ms, the slowest Debug burst 10.7–11.9 ms.
+- **Verified:** `scripts/verify.sh` exit 0 at the end (565 tests: 562 passed, 3 skipped).

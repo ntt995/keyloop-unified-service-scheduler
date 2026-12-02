@@ -29,14 +29,14 @@ than the assessment demo.
 | C-8 | Reads (fetch by ID) per appointment | 3 | Confirmation, staff lookup, day-of check | open |
 | C-9 | Traffic window | Business hours only (10 h/day) | Conservative: concentrates all traffic, ignores time-zone spread | open |
 | C-10 | Peak-to-average factor | 5× | e.g. Monday-morning rush | open |
-| C-11 | Stored size per appointment, including indexes | 1 KB | ~250 B raw fields (7 IDs, 2 timestamps, status, idempotency key, audit times) × ~2 for indexes, rounded up | confirmed (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: 870 bytes per row measured, T9-04) |
+| C-11 | Stored size per appointment, including indexes | 1 KB | ~250 B raw fields (7 IDs, 2 timestamps, status, idempotency key, audit times) × ~2 for indexes, rounded up | confirmed (human, 2026-12-02; test-results §9: 870 bytes per row measured, T9-04) |
 | C-12 | Appointment retention | 3 years | Set by the human (2026-11-28), replacing the original 7-year proposal | confirmed |
 | C-13 | Booking horizon (how far ahead people book) | 30 days | Common dealership practice | open |
 | C-14 | Active customers per dealership; vehicles per customer | 2,000; 1.2 | Size of reference data (seeded per A-10) | open |
 | C-15 | Idempotency-key retention | 24 h | Long enough to cover client retries | rejected (2026-11-28): keys are stored only with confirmed appointments and kept as long as the appointment (architecture Q-1, Option A); their size is already in C-11 |
 | C-16 | Burst size: simultaneous booking requests for the same slot at one dealership | 50 | Set by the human (2026-11-28). E.g. customers booking online during a promotion, or the start-of-day rush | confirmed |
 | C-17 | Booking attempts per confirmed appointment on a nearly full day | 10 | Worst case for C-7: people keep trying nearby times until one succeeds | open |
-| C-18 | Time for one booking's check and write, while it holds its turn | 5–20 ms (10 ms central) | Typical for a short transaction touching a few dozen rows. **Not measured**; to be confirmed by a load test | confirmed as a conservative capacity-planning estimate under the tested conditions, not as a guaranteed upper bound (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: 0.6–3.8 ms per turn in Release, 10.7–11.9 ms in the slowest Debug burst). The estimate stays 5–20 ms |
+| C-18 | Time for one booking's check and write, while it holds its turn | 5–20 ms (10 ms central) | Typical for a short transaction touching a few dozen rows. Not measured at design time; measured by T8's burst tests (status) | confirmed as a conservative capacity-planning estimate under the tested conditions, not as a guaranteed upper bound (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: 0.6–3.8 ms per turn in Release, 10.7–11.9 ms in the slowest Debug burst). The estimate stays 5–20 ms |
 
 ## 2. Derived figures
 
@@ -65,7 +65,8 @@ So simultaneous requests for the same dealership are **rare, but not impossible*
 or an advisor and a customer, booking at the same moment (AC-7). Correctness still needs a
 deliberate mechanism. The average rate alone rules out no mechanism, including making all
 bookings within one dealership take turns. Whether that holds up depends on the time per turn
-(C-18), which has not been measured (see bursts below).
+(C-18), estimated below; T8 later measured it (C-18's status, and
+[test-results §9](../verification/test-results.md#9-status-of-the-open-assumptions-t9-ac-8)).
 
 **Bursts on one slot (C-16 to C-18).** The average above hides bursts. There is no separate
 "check" call: FR-2's check and FR-3's write are one atomic step, so every check *is* a booking
@@ -177,7 +178,9 @@ Which assumption, if wrong by 10×, would change the architecture?
 
 ### Assumptions
 C-1 to C-18 (§1). None comes from the brief. C-12 (3-year retention) and C-16 (burst of 50) are
-confirmed by the human; the rest are open.
+confirmed by the human; C-11 and C-18 were confirmed by the human on 2026-12-02 from T8 and T9
+measurements (C-18 as a conservative planning estimate, not a guaranteed upper bound); the rest
+are open.
 
 ### Risks
 - **R-5 Scale assumptions and datastore capacity unvalidated.** The real network size is

@@ -200,9 +200,10 @@ Recommendation: **A**.
     about **9.1 s**, 22 of 100 over 4 s.
 - The `pg_locks`, API and shipped-value results came from temporary probes in Release or Debug
   that aren't committed.
-- **Decision needed:** at least require 2 × lock timeout < command timeout at start-up and correct
-  the wording; or also bound the whole statement (e.g. `statement_timeout`). Either changes
-  accepted concurrency rules.
+- **Options, if it is ever fixed:** at least require 2 × lock timeout < command timeout at start-up
+  and correct the wording; or also bound the whole statement (e.g. `statement_timeout`). Either
+  changes accepted concurrency rules. **Human decision, 2026-12-02:** accepted as a known
+  limitation (L-10); not fixed.
 
 ### DM-1 input (pool timeout, V-48)
 
@@ -254,7 +255,9 @@ restored. None is committed. M4 (a session-wide `SET`) was dropped before runnin
 
 1. Re-run the whole T8 suite on the BUG-1 fix. BUG-1 itself is decided (ADR 0011) and fixed
    (PR #12).
-2. Decide F-1 and DM-1.
+2. ~~Decide F-1 and DM-1.~~ Both accepted as known limitations (human, 2026-12-02; L-10, L-9).
+   DM-1's design question stays open in data-model §13: the `500` is accepted, not decided as the
+   answer.
 3. Make T8-01 reliably contend (for example, fill the pool first), and repeat M1.
 4. `scripts/verify.sh` exit 0, the `project-code-review` pass, the collaboration-log entry, and the
    T8 commit.
@@ -271,9 +274,9 @@ Same machine as section 1 (2026-12-02): Apple M3, macOS 26.7.1, Docker Desktop e
 | T9-02 statement 8 at volume (V-33) | Pass | Dealership branch: Bitmap Index Scan on `appointment_dealership_period_ix`, 10 rows. Vehicle branch: Index Scan using `appointment_vehicle_no_overlap`. No Seq Scan on `appointment`. Execution 0.03 ms |
 | T9-03 replay lookup at volume (V-33) | Pass | Index Scan using `appointment_idempotency_key_uq`, 1 row. Execution 0.07–0.09 ms |
 | T9-04 storage per row (V-34) | Recorded | **870 bytes per appointment**, under C-11's 1 KB. Details below |
-| T9-05 clean clone (V-11, NFR-8) | Pass | `scripts/clean-clone-check.sh` with `CLEAN_CLONE_API_PORT=18080` (the human's own stack had 8080): clone of `ef88f96`, generated `.env`, `docker compose up -d --build`, `booking: 201` (B1/T1), `CLEAN CLONE CHECK PASSED`, then nothing of the project left (containers, volume, network, images). The first run stopped at its own `.env` check, which also matched the comment lines of `.env.example`; fixed before the passing run. Docker's build cache was warm |
+| T9-05 clean clone (V-11, NFR-8) | Pass | **Default path** (port 8080, no override file), after the human asked for it: inside a throwaway `docker:dind` container (its own Docker daemon and ports, empty build cache: base images pulled, restore and publish run) → `booking: 201`, `CLEAN CLONE CHECK PASSED`, 44 s; and on the host once the human's stack had stopped and 8080 was free → the same, 9 s. Earlier, `scripts/clean-clone-check.sh` with `CLEAN_CLONE_API_PORT=18080` (the human's own stack had 8080): clone of `ef88f96`, generated `.env`, `docker compose up -d --build`, `booking: 201` (B1/T1), `CLEAN CLONE CHECK PASSED`, then nothing of the project left (containers, volume, network, images). The first run stopped at its own `.env` check, which also matched the comment lines of `.env.example`; fixed before the passing run. Docker's build cache was warm |
 | T9-06 no literal passwords (V-12) | Pass, after a fix | First run: 2 hits, both test markers (finding F-T9-1 below). After the human chose to generate the markers at run time: no hits |
-| T9-07 README followed literally (AC 6) | Pass, with README fixes | A fresh subagent followed the README on a clean clone of `941d8b6` (port 18080 through an override file, the only deviation). Run, book, replay, key reuse (`422`), fetch (`200`) and the `409` all matched the README. `verify.sh`: first run **failed** on T8-15 (F-T9-2), second run passed (565 tests: 562 passed, 3 skipped). README fixed afterwards: the .NET SDK is needed for the tests, how to use another port, the expected `libgssapi_krb5` log lines, and that responses are shown formatted |
+| T9-07 README followed literally (AC 6) | Pass, with README fixes | **Second check, after the human asked for it:** another fresh subagent followed the edited README on a clean clone of `99aa2ae`, using its port-8080 override section. All 12 steps matched; `verify.sh` passed (565 tests: 562 passed, 3 skipped). It found six small gaps (no commands for the replay and reused-key cases, which URLs the port override changes, where all seed IDs are, the expected skip count, the second Kerberos log line, the fixed keys in the examples), fixed afterwards and not followed again. **First check:** a fresh subagent followed the README on a clean clone of `941d8b6` (port 18080 through an override file, the only deviation). Run, book, replay, key reuse (`422`), fetch (`200`) and the `409` all matched the README. `verify.sh`: first run **failed** on T8-15 (F-T9-2), second run passed (565 tests: 562 passed, 3 skipped). README fixed afterwards: the .NET SDK is needed for the tests, how to use another port, the expected `libgssapi_krb5` log lines, and that responses are shown formatted |
 | T9-08 startup exit (AC 9) | Pass | `STARTUP EXIT CHECK PASSED` on **linux/arm64**: `api` and `migrator` each exited with code 134 after a forced startup crash. Run from a throwaway clone with its own project name, so the human's stack and images were untouched; its images were removed afterwards |
 
 ### Volume data (T9-02 to T9-04)
@@ -377,6 +380,8 @@ tests/Keyloop.Scheduler.Persistence.Tests/PersistenceOptionsTests.cs:9:    priva
     `tests/`, `deploy/` or `scripts/` calls `pg_cancel_backend` or sets `statement_timeout` or
     `transaction_timeout`. The three tests that call `pg_terminate_backend` are in
     `Persistence.Tests`, against another container, and that function gives `57P01`, not `57014`.
+  - *Source revision:* PostgreSQL `REL_18_STABLE` as of 2026-12-02; the server was 18.7. Not
+    compared with the `REL_18_7` tag.
   - *Ruled out, from the PostgreSQL 18 source:* lock-wait logging as a wider window.
     `log_lock_waits` is off by default (`guc_tables.c`) and the repo doesn't turn it on.
   - *Still possible, consistent with the evidence, not shown:* a race inside PostgreSQL. A lock
@@ -386,20 +391,27 @@ tests/Keyloop.Scheduler.Persistence.Tests/PersistenceOptionsTests.cs:9:    priva
     interrupt check and the timer being disarmed (`proc.c` `ProcSleep`), the cancel stays pending.
     Re-arming the timer for the next wait, on the transaction (`XactLockTableWait`), clears the flag
     (`timeout.c` `enable_timeout`), and the pending cancel is then reported as "user request".
-    The log line fits this: "while locking tuple" is the context of that transaction wait, and
-    2518 ms is about when the second waiter's first timer was due.
+    The log line fits this: "while locking tuple" is the context of that transaction wait. **It
+    fits any other cancel just as well:** the second waiter is in that wait from about 2508 ms, so a
+    cancel from anywhere arriving then gives the same message and context. The log line doesn't
+    tell the explanations apart. (That 2518 ms is when its first timer was due is an estimate from
+    the response times; the server log of that run isn't kept.)
   - *Not reproduced:* a throwaway program (scratchpad only, not in the repo) replayed the pattern
     directly in SQL on a throwaway `postgres:18` (18.7) container: one session holds the row, two
     waiters with `lock_timeout`, the second timer aimed at the moment the first waiter gives up.
     It never sends a cancel. 2,800 trials: 400 idle, 400 with 16 CPU-bound sessions on 8 CPUs,
     2,000 with the timers aligned under the same load. Every timeout was reported as `55P03`;
-    no `57014`. The window in the source is a few instructions wide, so this doesn't rule the race
-    out. It doesn't confirm it either.
+    no `57014`. The window in the source is a few instructions wide, but a backend preempted
+    inside it on a loaded machine gets the timer's signal only when it runs again, so the real
+    window can be longer. This doesn't rule the race out. It doesn't confirm it either. The
+    program wasn't kept.
   - *Not examined:* whether Npgsql can send a cancel request for a connection from a token that
     an earlier command in the same request used (the reference-data reads before the transaction
     pass the request's token).
-- **How often:** 1 failure in 22 runs that we know of: the failing `verify.sh` run, the next one,
-  and 20 runs of T8-15 alone in Release. Later passing runs are not evidence that it is gone.
+- **How often:** 1 failure in 26 runs that we know of during T9: six `verify.sh` runs (the
+  failing one, then five passes: T9-07's second run, two by the AI around the first review, the
+  second README check's, and the final gate) and 20 runs of T8-15 alone in Release. The passing
+  runs are not evidence that it is gone.
 - **Owner:** T8 (test) or T4 (Persistence), once the cause is known. **Nothing changed**: no
   retry, no mapping of `57014` to `503`, no change to T8-15. If it is a product behaviour, a booking
   queued behind another can get `500` instead of `503`, which is the same two-wait situation as
@@ -431,32 +443,41 @@ named in "Where". Assumptions in accepted ADRs aren't listed: an accepted ADR is
 
 ### Assumptions
 - The volume data's density per dealership, not the 46.8 M-row full table, is what decides the
-  plans of statements 8 and 1 — status: open (the full table wasn't built)
-- A graceful PostgreSQL restart is enough evidence for NFR-2, given `synchronous_commit = on` —
-  status: open (L-15)
+  plans of statements 8 and 1 — status: open (the full table wasn't built; L-17)
+- A graceful PostgreSQL restart on a server with `fsync` and `synchronous_commit` on is enough
+  evidence for NFR-2 — status: open (a crash isn't simulated; L-15)
 - T8's interim results stand as the final T8 evidence — status: confirmed (human, 2026-12-02)
+- Assumptions inside accepted ADRs need no T9 proposal, because accepted ADRs aren't edited —
+  status: confirmed (human, 2026-12-02: "Accepted ADRs should remain unchanged")
+- PostgreSQL `REL_18_STABLE` matches 18.7 in the functions F-T9-2 cites — status: open (not
+  compared with the `REL_18_7` tag)
 
 ### Risks
-- **Plans at full scale:** low likelihood, medium impact. At 1,000 dealerships the replay lookup's
-  joins to `service_bay` and `technician` should use their primary keys, but only 28 dealerships
-  were loaded. Mitigation: repeat T9-03 with more reference data before production use.
+- **Plans at full scale (L-17):** low likelihood, medium impact. At 1,000 dealerships the replay
+  lookup's joins to `service_bay` and `technician` should use their primary keys, but only 28
+  dealerships were loaded. Mitigation: repeat T9-02 to T9-04 with the full reference data, then at
+  full row count, before production use.
+- **Durability beyond a clean restart (L-15):** low likelihood with the image defaults, high impact
+  if a crash loses a confirmed booking. Mitigation: a crash test (immediate stop, restart, read).
 - **Storage growth:** low impact. 870 bytes per row measured on freshly inserted data; years of
   inserts may bloat the GiST indexes. Mitigation: measure on real data; purge is L-7.
 - **T8 gaps carried into the hand-off:** medium likelihood that T8-01 doesn't exercise contention,
   low impact because T8-02 does (section 6). Listed as L-14.
-- **Password check fails (F-T9-1):** low impact (no real credential). Mitigation: the human's
-  choice of fix, then re-run T2-12.
-- **Unexplained cancel in T8-15 (F-T9-2):** low likelihood (1 in 22 known runs), medium impact: a
+- **Unexplained cancel in T8-15 (F-T9-2):** low likelihood (1 in 26 known runs), medium impact: a
   PR gate fails now and then, and if the product can cause it, a waiting booking gets `500`
   instead of `503`. A bounded investigation didn't establish the cause (section 8). Mitigation:
-  investigate under T8/T4; a failed gate with `57014` in T8-15's log is this finding, and a
-  passing re-run doesn't show it is fixed.
+  investigate under T8/T4, starting with the unexamined Npgsql path; a failed gate with `57014` in
+  T8-15's log is this finding, and a passing re-run doesn't show it is fixed.
+- **Password check (F-T9-1):** resolved; the markers are generated at run time and the check has
+  no hits.
 
 ### Verification
-- Ran: `./scripts/verify.sh` on `phase5-t9-hand-off` (Release) → exit 0: 565 tests, 562 passed,
-  0 failed, 3 skipped (the explicit Volume tests); `pins OK: 8 pinned`; `openapi.json is current`;
-  `ALL CHECKS PASSED`. T9-01 runs in it. Run twice: before the review and after its fixes, with the
-  same counts.
+- Ran: `./scripts/verify.sh` on `phase5-t9-hand-off` (Release) → exit 0 every time the AI ran it:
+  565 tests, 562 passed, 0 failed, 3 skipped (the explicit Volume tests); `pins OK: 8 pinned`;
+  `openapi.json is current`; `ALL CHECKS PASSED`. Three runs: before the first review, after its
+  fixes, and at the end, on the F-T9-1 change (format check included). T9-01 runs in it.
+- Ran (fresh subagents): `verify.sh` in the two README checks → three runs: the first failed on
+  T8-15 (F-T9-2), the other two passed with the same counts.
 - Ran: `dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests --filter-trait
   "Category=Volume" --explicit only` → 3 passed, three times (Debug; load 127, 103 and 103 s; the
   last after the review's `SET TIME ZONE 'UTC'`, with the same 870 bytes per row). Without
@@ -465,15 +486,18 @@ named in "Where". Assumptions in accepted ADRs aren't listed: an accepted ADR is
   `WithDurableSettings()` → passed.
 - Ran: the T9-01, T9-02 and T9-03 mutations (section 8) → each failed its test; restored, then
   passed again.
-- Ran: `CLEAN_CLONE_API_PORT=18080 ./scripts/clean-clone-check.sh` → `booking: 201`, exit 0;
-  again after the review's script fixes with `CLEAN_CLONE_API_PORT=018080` (read as 18080) → the
-  same. Nothing of either run's project was left in Docker.
+- Ran: `./scripts/clean-clone-check.sh` with no settings → `booking: 201`, exit 0, twice: inside a
+  throwaway `docker:dind` container from an empty build cache (44 s), and on the host once 8080
+  was free (9 s). Earlier, `CLEAN_CLONE_API_PORT=18080` and `=018080` → the same. Nothing of any
+  run's project was left in Docker; the `docker:dind` container and its volume were removed.
 - Ran: `./scripts/check-startup-exit.sh` from a throwaway clone → `STARTUP EXIT CHECK PASSED`,
   linux/arm64.
-- Ran: `git grep -nE "(PASSWORD|Password)=[^$]" -- ':!*.md' ':!.env.example'` → 2 hits (F-T9-1).
-- Ran: T9-07 in a fresh subagent; T8-15 alone 20 times in Release → 20 passed (F-T9-2).
-- Not verified: the volume tests in Release or at 1,000 dealerships; crash recovery (L-15); the
-  clean clone with an empty Docker build cache or on linux/amd64; the clean-clone script's
-  default path (port 8080, no override file), because the human's stack held 8080; the README as
-  edited after T9-07 wasn't followed again; the cause of F-T9-2. Each could
-  be checked by running the same commands in those conditions.
+- Ran: `git grep -nE "(PASSWORD|Password)=[^$]" -- ':!*.md' ':!.env.example'` → 2 hits before the
+  F-T9-1 fix; none after (exit 1). `dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests
+  --filter-class "*PersistenceOptionsTests" --filter-class "*AddPersistenceTests"` → 20 passed;
+  with `PersistenceOptions.ToString()` returning the connection string → 1 failed, then restored.
+- Ran: T8-15 alone 20 times in Release → 20 passed. The F-T9-2 reproduction program (scratchpad,
+  not kept) → 2,800 trials, no `57014`.
+- Not verified: the volume tests in Release, with 1,000 dealerships' reference data or at 46.8 M
+  rows (L-17); crash recovery (L-15); the clean clone on linux/amd64; the README as edited after
+  the second check wasn't followed a third time; the cause of F-T9-2, including the Npgsql path.

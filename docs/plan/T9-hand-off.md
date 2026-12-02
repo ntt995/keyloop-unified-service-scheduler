@@ -1,9 +1,10 @@
 # T9 — Hand-off (Phase 5)
 
-- **Status:** Implemented and independently reviewed (2026-12-02). **AC 5 is open** (F-T9-1, the
-  T2-12 check finds two test markers) and waits for the human's decision, as do the assumption
-  proposals (AC 8) and the Phase 5 sign-off. T8's interim results are used as final, at the human's
-  request · **Depends on:** T7, T8 · **Touches:**
+- **Status:** Done; Phase 5 signed off by the human (2026-12-02), with follow-ups that are now
+  complete: F-T9-1 fixed (AC 5), assumption decisions applied (AC 8), F-T9-2 investigated (cause not
+  established), README checked again, clean-clone default path run. T8's interim results are used
+  as final, at the human's request. The follow-ups also touched `tests/…Persistence.Tests/` (F-T9-1)
+  and `docs/design/` (assumption statuses), with the human's approval · **Depends on:** T7, T8 · **Touches:**
   `tests/Keyloop.Scheduler.Api.Tests/Verification/`, `README.md`, `docs/verification/`,
   `docs/ai-collaboration.md`
 - **Design refs:** [`requirements.md`](../design/requirements.md) NFR-2, NFR-5, NFR-8; ADR
@@ -145,10 +146,10 @@ Expected: verify passes; Volume tests pass and print plans; the clean-clone scri
 
 ## Definition of done
 
-- [ ] AC 1–9 hold; T9-01 to T9-08 run, with results in `test-results.md`. All run; **AC 5 open** (F-T9-1), AC 8 waits for the human.
+- [x] AC 1–9 hold; T9-01 to T9-08 run, with results in `test-results.md`. AC 5 after the F-T9-1 fix; AC 8 with the human's decisions.
 - [x] Final `project-code-review` of the whole branch in a fresh subagent (requirements + all ADRs + design docs) → no blocking findings.
 - [x] AGENTS.md §8 report as the closing section of `test-results.md`.
-- [ ] Human sign-off logged (AGENTS.md §3 Phase 5).
+- [x] Human sign-off logged (AGENTS.md §3 Phase 5): 2026-12-02, decision log and Entry 31.
 
 ## Implementation record
 

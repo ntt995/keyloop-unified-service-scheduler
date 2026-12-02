@@ -379,9 +379,11 @@ item 5. This contract doesn't depend on either. It adds:
 - The default Problem Details `traceId` format (`00-…-00`) matches what the API writes explicitly
   — status: confirmed (T6, 2026-11-30: the framework's `404` and `413` and the API's own problems
   all carried `00-<32 hex>-<16 hex>-00`)
-- Bursts clear within about 1 s, so `Retry-After: 1` is sensible — status: confirmed for the
-  tested workload (human decision 2026-12-02, T9; evidence in [`test-results.md`](../verification/test-results.md) §9: every burst cleared in under 1 s, worst 596 ms). `Retry-After: 1` is a
-  recommendation to the client, not a guarantee of when the service recovers
+- Bursts clear within about 1 s, so `Retry-After: 1` is sensible — status: confirmed for the tested
+  workload (human, 2026-12-02; [test-results
+  §9](../verification/test-results.md#9-status-of-the-open-assumptions-t9-ac-8): every burst cleared
+  in under 1 s, worst 596 ms). `Retry-After: 1` is a recommendation to the client, not a guarantee
+  of when the service recovers
 - ADR 0008 is accepted; if not, §8 falls away and the rest stands — status: confirmed (ADR 0008
   accepted 2026-11-29; the §8 contract-agreement test runs from T7, `OpenApiDocumentTests`)
 
