@@ -26,3 +26,6 @@ docs/ai-collaboration.md
 # --- .NET build output ---
 bin/
 obj/
+
+# --- Test result artifacts (docs/verification/test-results.md is written from them) ---
+artifacts/
