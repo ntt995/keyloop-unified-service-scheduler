@@ -1,7 +1,8 @@
 # Test results
 
 - **Date:** 2026-11-30. **Updated:** 2026-12-02, with the results after the BUG-1 fix, then with
-  the T9 hand-off checks (section 8) and the closing report (section 10).
+  the T9 hand-off checks (section 8) and the closing report (section 10). **Updated:** 2026-12-03, with the
+  6-month booking horizon (section 11).
 - **Status of T8 (sections 1–7):** interim results, used as final at the human's request
   (2026-12-02). T8-04 failed on the product code at the time
   ([BUG-1](#bug-1-a-same-vehicle-race-can-answer-500)). It is fixed under ADR 0011 (PR #12). The
@@ -437,7 +438,7 @@ named in "Where". Assumptions in accepted ADRs aren't listed: an accepted ADR is
 | P-8 | architecture | No cloud hosting target; runs locally or in CI through containers | confirmed | **confirmed** | T9-05 (clean clone under Compose) and the Verify .NET CI job on every PR |
 | P-9 | capacity C-11 | 1 KB stored per appointment, indexes included | confirmed | **confirmed** | As P-4 |
 | P-10 | capacity C-18 | A turn takes 5–20 ms | confirmed, as an upper bound | **confirmed as a conservative capacity-planning estimate under the tested conditions, not as a guaranteed upper bound.** The 5–20 ms estimate is kept | Measured 0.6–3.8 ms per turn in Release and 10.7–11.9 ms in the slowest Debug burst (section 3), on a busy laptop with the API in process |
-| P-11 | capacity C-1 to C-10, C-13, C-14, C-17 | Network size, opening hours, durations, utilisation, attempts, reads, traffic window, peak factor, horizon, customers, attempts on a full day | stay open | **stay open** | Business inputs. No test can confirm them; they need a real customer's figures |
+| P-11 | capacity C-1 to C-10, C-13, C-14, C-17. **Since 2026-12-03, C-13 is confirmed** at 6 months by the human and enforced by requirements A-12 (section 11) | Network size, opening hours, durations, utilisation, attempts, reads, traffic window, peak factor, horizon, customers, attempts on a full day | stay open | **stay open** | Business inputs. No test can confirm them; they need a real customer's figures |
 
 ## 10. Assumptions, risks and verification (T9 report)
 
@@ -501,3 +502,36 @@ named in "Where". Assumptions in accepted ADRs aren't listed: an accepted ADR is
 - Not verified: the volume tests in Release, with 1,000 dealerships' reference data or at 46.8 M
   rows (L-17); crash recovery (L-15); the clean clone on linux/amd64; the README as edited after
   the second check wasn't followed a third time; the cause of F-T9-2, including the Npgsql path.
+
+## 11. Booking horizon (2026-12-03)
+
+Requirements A-12: a booking may start at most 6 calendar months (UTC) after the current time;
+later starts get `422 BOOKING_REJECTED` with `START_TOO_FAR_AHEAD` (contract §2.3). Apple M3,
+Docker Desktop, .NET SDK from `global.json`, Debug.
+
+| Test | What it shows | Result |
+|---|---|---|
+| `BookingRulesTests`: exactly 6 months ahead; +1 minute; +1 second | The boundary is inclusive, to the second | Pass |
+| `BookingRulesTests`: 31 Aug 2026 → 28 Feb 2027, 31 Aug 2027 → 29 Feb 2028 (accepted), 1 March (rejected) | Month ends clamp to the shorter month's last day; leap year | Pass |
+| `BookingRulesTests`: clock at `-01:00` | Months are counted in UTC, not in the clock's offset | Pass |
+| `BookingRulesTests`: not owned + too far ahead + outside hours | Catalogue order with the new code | Pass |
+| `ReasonCodesTests`: `START_TOO_FAR_AHEAD` | Contract spelling | Pass |
+| `AcceptanceTests`: AC-14 | `201` at exactly 6 months; `422 [START_TOO_FAR_AHEAD, startAt]` and its `detail` one minute later | Pass |
+| `AcceptanceTests`: replay with the start beyond the horizon | A replay skips stage 3 | Pass |
+| Year-9999 tests (Domain, Application, API) | Now report `START_TOO_FAR_AHEAD` as well as opening hours; still `422`, never `500` | Pass |
+| Postman AC-14, 30 weeks ahead | The rule on the real stack | Pass |
+
+- Ran: `./scripts/verify.sh` → `ALL CHECKS PASSED`; tests total 577, succeeded 574, failed 0,
+  skipped 3 (the opt-in volume tests); `openapi.json is current` (it lists no reason codes).
+- Ran: `BASE_URL=http://localhost:18080 ./scripts/api-smoke.sh` against a separate Compose project
+  with a new volume → 89 requests, 104 assertions, 0 failed. A second run on the same database →
+  49 of 104 assertions failed, as [`tests/api/README.md`](../../tests/api/README.md) and
+  ADR 0012 say. The project, its volume and images were then removed.
+- Ran: the README's `DAY`, `KEY`, booking, replay and overlap commands against that stack →
+  `201`, `201` with the same `id`, `409 [VEHICLE_ALREADY_BOOKED]`. The `DAY` line in `zsh -f -i`
+  (macOS's default interactive shell) → `2026-12-07`; in `debian:stable-slim` with GNU `date` →
+  `2026-12-07`.
+- Not verified: the volume tests at the 6-month hot set (known limitation L-17); the README
+  commands and `clean-clone-check.sh` on an actual Monday; `clean-clone-check.sh` itself, which
+  checks the committed HEAD and so needs this change committed first. After the review, the
+  Postman pre-request comments changed (comments only) and the collection wasn't re-run.

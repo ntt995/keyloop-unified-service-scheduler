@@ -49,7 +49,7 @@ Compose doesn't restart it: fix the cause, then run `docker compose up -d`.
 | 02 Overlap | AC-2 back-to-back, AC-3 overlap uses the second bay |
 | 03 Unavailable | AC-4 (variant), AC-5, AC-6 (variant), AC-9 |
 | 04 Idempotency | AC-8 replay, key reused for another request, AC-13 rejected key isn't stored |
-| 05 Booking rules | AC-10 (unknown dealership, past start, wrong owner), AC-11 opening hours |
+| 05 Booking rules | AC-10 (unknown dealership, past start, wrong owner), AC-11 opening hours, AC-14 more than 6 months ahead |
 | 06 HTTP contract | Missing key, no offset, seconds in `startAt`, `415`, unknown and malformed ID |
 | 07 Concurrency smoke | AC-7: 50 requests at once for one free bay and technician |
 
@@ -85,9 +85,17 @@ Not covered: `503 BUSY`, `500`, durability across a restart, and latency (T8 and
 
 ## Data
 
-Each folder books new random dates far in the future, so you can run it again without
-resetting the database. The bookings stay there (the API has no cancellation). To start clean:
+Bookings must start within 6 months (requirements A-12), so the dates can't be spread far apart.
+Each folder books fixed Mondays 1 to 11 weeks after the coming one. A later run on the same
+database books some of the same slots, the same week or up to about 11 weeks later, and fails.
+On a Monday, the README's example uses the same slot as week01 too. The bookings stay (the API has no cancellation). **Start each
+run on a fresh database:**
 
 ```bash
 docker compose down -v      # deletes the local database
+docker compose up -d --build
+./scripts/api-smoke.sh
 ```
+
+AC-14 is checked only beyond the limit (30 weeks ahead). The exact boundary, 6 months to the
+minute, needs a controlled clock: it is in `tests/Keyloop.Scheduler.Api.Tests/AcceptanceTests.cs`.

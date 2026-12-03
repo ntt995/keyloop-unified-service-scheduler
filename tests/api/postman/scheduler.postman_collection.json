@@ -163,13 +163,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
-                  "// that reruns against the same database don't land on each other's bookings.",
+                  "// Dates for this folder: weekNN is the Monday NN weeks after the coming one, inside the 6-month",
+                  "// booking limit (requirements A-12). Runs up to about 11 weeks apart share some of these dates,",
+                  "// so run the collection on a fresh database (docker compose down -v, then up).",
                   "[\"week01\"].forEach(name => {",
                   "    const monday = new Date();",
                   "    monday.setUTCHours(0, 0, 0, 0);",
                   "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * Number(name.slice(4)));",
                   "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
                   "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));",
@@ -271,13 +272,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
-                  "// that reruns against the same database don't land on each other's bookings.",
+                  "// Dates for this folder: weekNN is the Monday NN weeks after the coming one, inside the 6-month",
+                  "// booking limit (requirements A-12). Runs up to about 11 weeks apart share some of these dates,",
+                  "// so run the collection on a fresh database (docker compose down -v, then up).",
                   "[\"week02\", \"week03\"].forEach(name => {",
                   "    const monday = new Date();",
                   "    monday.setUTCHours(0, 0, 0, 0);",
                   "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * Number(name.slice(4)));",
                   "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
                   "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
@@ -446,13 +448,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
-                  "// that reruns against the same database don't land on each other's bookings.",
+                  "// Dates for this folder: weekNN is the Monday NN weeks after the coming one, inside the 6-month",
+                  "// booking limit (requirements A-12). Runs up to about 11 weeks apart share some of these dates,",
+                  "// so run the collection on a fresh database (docker compose down -v, then up).",
                   "[\"week04\", \"week05\", \"week06\", \"week07\"].forEach(name => {",
                   "    const monday = new Date();",
                   "    monday.setUTCHours(0, 0, 0, 0);",
                   "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * Number(name.slice(4)));",
                   "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
                   "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));"
@@ -901,13 +904,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
-                  "// that reruns against the same database don't land on each other's bookings.",
+                  "// Dates for this folder: weekNN is the Monday NN weeks after the coming one, inside the 6-month",
+                  "// booking limit (requirements A-12). Runs up to about 11 weeks apart share some of these dates,",
+                  "// so run the collection on a fresh database (docker compose down -v, then up).",
                   "[\"week08\", \"week09\"].forEach(name => {",
                   "    const monday = new Date();",
                   "    monday.setUTCHours(0, 0, 0, 0);",
                   "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * Number(name.slice(4)));",
                   "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
                   "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 201, \"bay\": \"B1\", \"technician\": \"T1\"}));",
@@ -1297,7 +1301,7 @@
     },
     {
       "name": "05 Booking rules",
-      "description": "AC-10 and AC-11.",
+      "description": "AC-10, AC-11 and AC-14.",
       "item": [
         {
           "name": "AC-10 Unknown dealership",
@@ -1307,13 +1311,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
-                  "// that reruns against the same database don't land on each other's bookings.",
+                  "// Dates for this folder: weekNN is the Monday NN weeks after the coming one, inside the 6-month",
+                  "// booking limit (requirements A-12). Runs up to about 11 weeks apart share some of these dates,",
+                  "// so run the collection on a fresh database (docker compose down -v, then up).",
                   "[\"week10\"].forEach(name => {",
                   "    const monday = new Date();",
                   "    monday.setUTCHours(0, 0, 0, 0);",
                   "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * Number(name.slice(4)));",
                   "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
                   "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 422, \"code\": \"BOOKING_REJECTED\", \"errors\": [[\"DEALERSHIP_NOT_FOUND\", \"dealershipId\"]]}));"
@@ -1467,6 +1472,52 @@
               "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{brakeService}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{week10}}T17:00:00Z\"\n}"
             }
           }
+        },
+        {
+          "name": "AC-14 Start more than 6 months ahead",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 30 weeks after the coming Monday is past the 6-month limit (requirements A-12). 10:00Z is inside",
+                  "// D1's opening hours in winter and summer, so only the limit fails.",
+                  "const far = new Date();",
+                  "far.setUTCHours(0, 0, 0, 0);",
+                  "far.setUTCDate(far.getUTCDate() + ((8 - far.getUTCDay()) % 7) + 7 * 30);",
+                  "pm.variables.set('farMonday', far.toISOString().slice(0, 10));",
+                  "pm.variables.set('expect', JSON.stringify({\"status\": 422, \"code\": \"BOOKING_REJECTED\", \"errors\": [[\"START_TOO_FAR_AHEAD\", \"startAt\"]]}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customer1}}\",\n  \"vehicleId\": \"{{vehicle1}}\",\n  \"serviceTypeId\": \"{{oilChange}}\",\n  \"dealershipId\": \"{{dealershipD1}}\",\n  \"startAt\": \"{{farMonday}}T10:00:00Z\"\n}"
+            }
+          }
         }
       ]
     },
@@ -1482,13 +1533,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
-                  "// that reruns against the same database don't land on each other's bookings.",
+                  "// Dates for this folder: weekNN is the Monday NN weeks after the coming one, inside the 6-month",
+                  "// booking limit (requirements A-12). Runs up to about 11 weeks apart share some of these dates,",
+                  "// so run the collection on a fresh database (docker compose down -v, then up).",
                   "[\"week10\"].forEach(name => {",
                   "    const monday = new Date();",
                   "    monday.setUTCHours(0, 0, 0, 0);",
                   "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * Number(name.slice(4)));",
                   "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
                   "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 400, \"code\": \"VALIDATION_FAILED\", \"errors\": [[\"REQUIRED\", \"Idempotency-Key\"]]}));"
@@ -1709,13 +1761,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// New dates for this folder: each is a random Monday at least a year ahead. The range is wide so",
-                  "// that reruns against the same database don't land on each other's bookings.",
+                  "// Dates for this folder: weekNN is the Monday NN weeks after the coming one, inside the 6-month",
+                  "// booking limit (requirements A-12). Runs up to about 11 weeks apart share some of these dates,",
+                  "// so run the collection on a fresh database (docker compose down -v, then up).",
                   "[\"week11\"].forEach(name => {",
                   "    const monday = new Date();",
                   "    monday.setUTCHours(0, 0, 0, 0);",
                   "    monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));",
-                  "    monday.setUTCDate(monday.getUTCDate() + 7 * (52 + Math.floor(Math.random() * 300000)));",
+                  "    monday.setUTCDate(monday.getUTCDate() + 7 * Number(name.slice(4)));",
                   "    pm.collectionVariables.set(name, monday.toISOString().slice(0, 10));",
                   "});",
                   "pm.variables.set('expect', JSON.stringify({\"status\": 200}));",

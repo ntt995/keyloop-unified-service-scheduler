@@ -35,6 +35,57 @@ public class BookingRulesTests
     }
 
     [Fact]
+    // Requirements A-12: a start exactly 6 months after now is accepted.
+    public void Evaluate__StartExactlySixMonthsAhead__IsAccepted()
+    {
+        AssertRules(Valid("2027-01-11T09:00:00Z"), At("2026-07-11T09:00:00Z"));
+    }
+
+    [Fact]
+    // Requirements A-12
+    public void Evaluate__StartOneMinuteMoreThanSixMonthsAhead__ReportsStartTooFarAhead()
+    {
+        AssertRules(Valid("2027-01-11T09:01:00Z"), At("2026-07-11T09:00:00Z"), StartTooFarAhead);
+    }
+
+    [Fact]
+    // Requirements A-12. The clock has seconds; the start is one second past the limit.
+    public void Evaluate__StartOneSecondMoreThanSixMonthsAhead__ReportsStartTooFarAhead()
+    {
+        AssertRules(Valid("2027-01-11T09:00:00Z"), At("2026-07-11T08:59:59Z"), StartTooFarAhead);
+    }
+
+    [Theory]
+    // Requirements A-12: when the month 6 months on is shorter, the limit is its last day. 2027 is
+    // not a leap year and 2028 is. Both limit days are given an opening-hours window, so only the
+    // horizon decides.
+    [InlineData("2026-08-31T09:00:00Z", "2027-02-28T09:00:00Z", 7, true)]
+    [InlineData("2026-08-31T09:00:00Z", "2027-03-01T09:00:00Z", 1, false)]
+    [InlineData("2027-08-31T09:00:00Z", "2028-02-29T09:00:00Z", 2, true)]
+    [InlineData("2027-08-31T09:00:00Z", "2028-03-01T09:00:00Z", 3, false)]
+    public void Evaluate__SixMonthsFromAMonthEnd__EndsOnTheLastDayOfTheShorterMonth(
+        string now, string startAt, int isoDayOfWeek, bool accepted)
+    {
+        var inputs = Valid(startAt) with
+        {
+            DayWindow = new OpeningHours(isoDayOfWeek, new TimeOnly(8, 0), new TimeOnly(18, 0)),
+        };
+
+        AssertRules(inputs, At(now), accepted ? [] : [StartTooFarAhead]);
+    }
+
+    [Fact]
+    // Requirements A-12: the months are counted in UTC, not in the clock's offset. 2026-08-30T23:30-01:00
+    // is 2026-08-31T00:30Z, so the limit is 2027-02-28T00:30Z. Counted at -01:00 it would be
+    // 2027-02-28T23:30-01:00, a day later, and this start would pass. 00:00 is also outside opening hours.
+    public void Evaluate__ClockWithAnOffset__CountsTheMonthsInUtc()
+    {
+        var inputs = Valid("2027-03-01T00:00:00Z");
+
+        AssertRules(inputs, At("2026-08-30T23:30:00-01:00"), StartTooFarAhead, OutsideOpeningHours);
+    }
+
+    [Fact]
     // T3-15
     public void Evaluate__EverythingValid__ReturnsNoRules()
     {
@@ -103,8 +154,9 @@ public class BookingRulesTests
         AssertRules(inputs, Now, OutsideOpeningHours);
     }
 
-    // T3-19. No single input can fail all seven rules: ownership needs both records to exist, and
-    // opening hours need a known service type and dealership. Three inputs cover the whole order.
+    // T3-19. No single input can fail all eight rules: ownership needs both records to exist, opening
+    // hours need a known service type and dealership, and a start can't be both past and too far ahead.
+    // Four inputs cover the whole order.
     [Fact]
     public void Evaluate__EveryReferenceMissingAndStartInPast__ListsThemInCatalogueOrder()
     {
@@ -146,9 +198,18 @@ public class BookingRulesTests
         AssertRules(inputs, Now, VehicleNotOwnedByCustomer, StartInPast, OutsideOpeningHours);
     }
 
+    [Fact]
+    // T3-19, requirements A-12. 2027-07-12 is a Monday, more than 6 months after Now; 05:00 is before opening.
+    public void Evaluate__NotOwnedTooFarAheadAndOutsideHours__ListsThemInCatalogueOrder()
+    {
+        var inputs = Valid("2027-07-12T05:00:00Z") with { VehicleOwnedByCustomer = false };
+
+        AssertRules(inputs, Now, VehicleNotOwnedByCustomer, StartTooFarAhead, OutsideOpeningHours);
+    }
+
     [Theory]
-    // Contract §2.2 sets no upper limit on startAt, so these starts can reach this rule. Each one
-    // ends after the last instant a DateTime can hold.
+    // Stage 3 lists every rule that can be checked, so a start beyond the 6-month horizon still
+    // reaches the opening-hours rule. Each of these ends after the last instant a DateTime can hold.
     [InlineData("9999-12-31T23:00:00Z", 60)]
     [InlineData("9999-12-31T22:00:00Z", 120)]
     [InlineData("9999-12-31T09:00:00-14:00", 120)]
@@ -157,7 +218,7 @@ public class BookingRulesTests
     {
         var inputs = Valid(startAt) with { DurationMinutes = minutes };
 
-        AssertRules(inputs, Now, OutsideOpeningHours);
+        AssertRules(inputs, Now, StartTooFarAhead, OutsideOpeningHours);
     }
 
     // A 60-minute service at a London dealership on a Monday that opens 08:00-18:00.

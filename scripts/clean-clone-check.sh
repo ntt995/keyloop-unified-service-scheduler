@@ -18,15 +18,17 @@ API_PORT="${CLEAN_CLONE_API_PORT:-8080}"
 WAIT_SECONDS="${CLEAN_CLONE_WAIT_SECONDS:-120}"
 PROJECT="clean-clone-check-$$"
 
-# The README's example booking: C1's vehicle V1, an Oil Change at D1, 09:00 on a Monday in January
-# (London time is UTC then). The seed data's IDs are fixed (data-model §8).
-EXAMPLE_BOOKING='{
-  "customerId": "00000000-0000-7000-8000-000000000c01",
-  "vehicleId": "00000000-0000-7000-8000-000000000e01",
-  "serviceTypeId": "00000000-0000-7000-8000-0000000005e1",
-  "dealershipId": "00000000-0000-7000-8000-000000000d01",
-  "startAt": "2030-01-07T09:00:00Z"
-}'
+# The README's example booking: C1's vehicle V1, an Oil Change at D1, 09:00 UTC next Monday, which is
+# inside the 6-month booking limit and D1's hours. Its date is worked out as the README does it
+# (BSD date on macOS, then GNU date). The seed data's IDs are fixed (data-model §8).
+DAY="$(date -u -v+1d -v+mon +%F 2>/dev/null || date -u -d 'next monday' +%F)"
+EXAMPLE_BOOKING="{
+  \"customerId\": \"00000000-0000-7000-8000-000000000c01\",
+  \"vehicleId\": \"00000000-0000-7000-8000-000000000e01\",
+  \"serviceTypeId\": \"00000000-0000-7000-8000-0000000005e1\",
+  \"dealershipId\": \"00000000-0000-7000-8000-000000000d01\",
+  \"startAt\": \"${DAY}T09:00:00Z\"
+}"
 
 for value in "$API_PORT" "$WAIT_SECONDS"; do
   if [[ ! "$value" =~ ^[0-9]+$ ]]; then

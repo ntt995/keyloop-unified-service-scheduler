@@ -224,8 +224,39 @@ public sealed class AcceptanceTests(PostgresFixture fixture) : ApiTest(fixture)
             Body(), HttpStatusCode.UnprocessableEntity, "BOOKING_REJECTED", ("START_IN_PAST", "startAt"));
     }
 
+    [Fact]
+    // AC-14 (requirements A-12): exactly 6 months ahead is accepted, one minute more is not. The second
+    // request is for the same vehicle, but stage 3 fails first, so it is 422, not 409.
+    public async Task Book__SixMonthsAheadAndOneMinuteMore__ConfirmedThenRejected()
+    {
+        Factory.Clock.Set(new DateTimeOffset(2026, 7, 11, 9, 0, 0, TimeSpan.Zero));
+
+        await BookedAsync(Body());
+        using var response = await PostAsync(Body(startAt: At("09:01")));
+
+        var problem = await IsProblemAsync(
+            response, HttpStatusCode.UnprocessableEntity, "BOOKING_REJECTED", ("START_TOO_FAR_AHEAD", "startAt"));
+        Assert.Equal("The start time is more than 6 months ahead.", problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    // Contract §2.3: a replay is answered before the stage 3 rules, the horizon included. Moving the
+    // clock back puts the stored start past the horizon; the retry still gets the original.
+    public async Task Replay__StartNowBeyondTheHorizon__OriginalResponse()
+    {
+        Factory.Clock.Set(new DateTimeOffset(2026, 7, 11, 9, 0, 0, TimeSpan.Zero));
+        var key = Guid.NewGuid().ToString();
+        var original = await BookedAsync(Body(), key);
+
+        Factory.Clock.Set(new DateTimeOffset(2026, 7, 11, 8, 0, 0, TimeSpan.Zero));
+        var retried = await BookedAsync(Body(), key);
+
+        AssertSameJson(original.GetRawText(), retried.GetRawText());
+    }
+
     [Theory]
-    // The contract sets no limit on startAt, so the ends of the calendar are rejections, not errors.
+    // Both ends of the calendar are rejections, not errors: one is in the past, the other beyond the
+    // horizon and past the last time a DateTime can hold.
     [InlineData("0001-01-01T00:00:00Z")]
     [InlineData("9999-12-31T23:59:00Z")]
     public async Task Book__StartAtTheEndOfTheCalendar__RejectedNotAnError(string startAt)

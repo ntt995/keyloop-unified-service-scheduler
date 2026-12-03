@@ -64,28 +64,39 @@ The seed data has fixed IDs, all listed in
 (described in [`data-model.md`](docs/design/data-model.md) §8). Dealership **D1**
 (`…0d01`, `Europe/London`) is open Monday to Saturday 08:00–18:00, with bays B1 and B2 and
 technicians T1 (Oil Change and Brake Service), T2 and T3 (Oil Change). Customer **C1** (`…0c01`)
-owns vehicle **V1** (`…0e01`). Times need an offset; in January, London time is UTC.
+owns vehicle **V1** (`…0e01`).
 
-**Book** an Oil Change for V1 at D1, 09:00 on Monday 7 January 2030. Every booking needs an
-`Idempotency-Key` header holding a new UUID. The examples use fixed keys so you can repeat them; on
-a database that has already seen a key, the request is a replay (below), not a new booking:
+A booking must start in the future and at most 6 months ahead, so the examples use next Monday.
+Times need an offset; these use UTC. 09:00 UTC is 09:00 in London in winter and 10:00 in summer,
+inside D1's hours either way. Every booking also needs an `Idempotency-Key` header holding a new
+UUID. Set both once, in the shell you run the examples from. The first `date` is for macOS and the
+second for Linux; `uuidgen` falls back to the kernel's UUID file where it isn't installed:
+
+```bash
+DAY=$(date -u -v+1d -v+mon +%F 2>/dev/null || date -u -d 'next monday' +%F)
+KEY=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid)
+```
+
+**Book** an Oil Change for V1 at D1, 09:00 UTC next Monday:
 
 ```bash
 curl -i -X POST http://localhost:8080/appointments \
   -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: 6f1d2c3b-4a59-4e8f-9a7b-0c1d2e3f4a5b' \
-  -d '{
-    "customerId": "00000000-0000-7000-8000-000000000c01",
-    "vehicleId": "00000000-0000-7000-8000-000000000e01",
-    "serviceTypeId": "00000000-0000-7000-8000-0000000005e1",
-    "dealershipId": "00000000-0000-7000-8000-000000000d01",
-    "startAt": "2030-01-07T09:00:00Z"
-  }'
+  -H "Idempotency-Key: $KEY" \
+  --data @- <<EOF
+{
+  "customerId": "00000000-0000-7000-8000-000000000c01",
+  "vehicleId": "00000000-0000-7000-8000-000000000e01",
+  "serviceTypeId": "00000000-0000-7000-8000-0000000005e1",
+  "dealershipId": "00000000-0000-7000-8000-000000000d01",
+  "startAt": "${DAY}T09:00:00Z"
+}
+EOF
 ```
 
 It answers `201 Created`, with `Location: /appointments/<id>`, and the appointment (formatted
-here; the API sends it on one line). The `id` is new each time; the bay and technician are the
-first free ones (B1 and T1 when nothing else is booked):
+here, for `DAY=2026-12-07`; the API sends it on one line). The `id` is new for each key; the bay
+and technician are the first free ones (B1 and T1 when nothing else is booked):
 
 ```http
 HTTP/1.1 201 Created
@@ -103,15 +114,15 @@ Location: /appointments/01a23514-40c2-7b37-983c-15b75f2c038d
   "serviceType": { "id": "00000000-0000-7000-8000-0000000005e1", "code": "OIL_CHANGE", "name": "Oil Change" },
   "serviceBay": { "id": "00000000-0000-7000-8000-000000000b11", "code": "B1" },
   "technician": { "id": "00000000-0000-7000-8000-000000000a11", "code": "T1" },
-  "startAt": "2030-01-07T09:00:00Z",
-  "endAt": "2030-01-07T10:00:00Z"
+  "startAt": "2026-12-07T09:00:00Z",
+  "endAt": "2026-12-07T10:00:00Z"
 }
 ```
 
-Sending the **same request with the same key** again (run the command above a second time)
-returns the same `201` and body: a client can retry safely. The same key with a different body,
-for example the command above with `"startAt": "2030-01-07T11:00:00Z"`, gets
-`422 IDEMPOTENCY_KEY_REUSED`.
+Sending the **same request with the same key** again (run the command above a second time, in
+the same shell) returns the same `201` and body: a client can retry safely. The same key with a
+different body, for example the command above with `"startAt": "${DAY}T11:00:00Z"`, gets
+`422 IDEMPOTENCY_KEY_REUSED`. For a new booking, set `KEY` again first.
 
 **Fetch** it, with the `id` from the response:
 
@@ -121,19 +132,22 @@ curl -i http://localhost:8080/appointments/<id>
 
 It returns `200` and the same body.
 
-**A booking that can't be made.** The same vehicle at the same time, with a new key:
+**A booking that can't be made.** The same vehicle at an overlapping time, with a new key:
 
 ```bash
+KEY=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid)
 curl -i -X POST http://localhost:8080/appointments \
   -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: 0b6c4f9e-2d1a-4c3b-8e7f-5a6b7c8d9e0f' \
-  -d '{
-    "customerId": "00000000-0000-7000-8000-000000000c01",
-    "vehicleId": "00000000-0000-7000-8000-000000000e01",
-    "serviceTypeId": "00000000-0000-7000-8000-0000000005e1",
-    "dealershipId": "00000000-0000-7000-8000-000000000d01",
-    "startAt": "2030-01-07T09:30:00Z"
-  }'
+  -H "Idempotency-Key: $KEY" \
+  --data @- <<EOF
+{
+  "customerId": "00000000-0000-7000-8000-000000000c01",
+  "vehicleId": "00000000-0000-7000-8000-000000000e01",
+  "serviceTypeId": "00000000-0000-7000-8000-0000000005e1",
+  "dealershipId": "00000000-0000-7000-8000-000000000d01",
+  "startAt": "${DAY}T09:30:00Z"
+}
+EOF
 ```
 
 V1 is already booked from 09:00 to 10:00, so this gets `409 Conflict`, even though bay B2 and
@@ -156,11 +170,13 @@ Content-Type: application/problem+json
 }
 ```
 
-Every error is `application/problem+json` with a stable `code`, and a list of reasons in `errors`.
+A start more than 6 months ahead gets `422 BOOKING_REJECTED` with `START_TOO_FAR_AHEAD`, and one
+in the past gets `START_IN_PAST`. Every error is `application/problem+json` with a stable `code`,
+and a list of reasons in `errors`.
 The full list of statuses and codes is in [`api-contract.md`](docs/design/api-contract.md) §4–§5.
 
 For more cases, the Postman collection in [`tests/api/`](tests/api/README.md) runs the main
-acceptance examples against the running stack.
+acceptance examples against the running stack. It needs a fresh database each run.
 
 ## Test
 
@@ -178,10 +194,10 @@ Other checks, not part of the gate:
 
 | Command | What it checks |
 |---|---|
-| `dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests --filter-trait "Category=Volume" --explicit only` | Query plans and storage per row with 1.3 M appointments. Takes a few minutes |
+| `dotnet test --project tests/Keyloop.Scheduler.Persistence.Tests --filter-trait "Category=Volume" --explicit only` | Query plans and storage per row with 1.3 M appointments, sized for a 30-day horizon, not the 6-month one ([known limitation](docs/verification/known-limitations.md) L-17). Takes a few minutes |
 | `./scripts/clean-clone-check.sh` | A fresh clone of the committed code starts with Compose and books the example above. Set `CLEAN_CLONE_API_PORT` if port 8080 is taken |
 | `./scripts/check-startup-exit.sh` | A service whose startup fails ends its container (`init: true`) |
-| `./scripts/api-smoke.sh` | The Postman collection against a running stack ([`tests/api/`](tests/api/README.md)) |
+| `./scripts/api-smoke.sh` | The Postman collection against a running stack on a fresh database ([`tests/api/`](tests/api/README.md)) |
 
 Results, with the machine they ran on, are in
 [`docs/verification/test-results.md`](docs/verification/test-results.md).
@@ -215,7 +231,7 @@ What each project may reference and the main interfaces are in
 | [`data-model.md`](docs/design/data-model.md) | Schema, constraints, the booking transaction, roles |
 | [`api-contract.md`](docs/design/api-contract.md) | Endpoints, statuses, error codes, idempotency |
 | [`code-layout.md`](docs/design/code-layout.md) | Projects and interfaces |
-| [`docs/adr/`](docs/adr/README.md) | Architecture decisions, 0001–0011 |
+| [`docs/adr/`](docs/adr/README.md) | Architecture decisions, 0001–0012 |
 | [`docs/plan/`](docs/plan/README.md) | Implementation tickets T0–T9 |
 | [`docs/verification/`](docs/verification/test-results.md) | Test results and [known limitations](docs/verification/known-limitations.md) |
 | [`docs/ai-collaboration.md`](docs/ai-collaboration.md) | How the work was done with AI, decision by decision |

@@ -1,6 +1,7 @@
 # Requirements — The Unified Service Scheduler
 
-- **Status:** Approved (2026-11-28); amended 2026-11-28: NFR-3 reworded and AC-13 added (architecture Q-1, Option A)
+- **Status:** Approved (2026-11-28); amended 2026-11-28: NFR-3 reworded and AC-13 added (architecture Q-1, Option A);
+  amended 2026-12-03: FR-1 booking horizon of 6 months, AC-14 and A-12 (human-approved)
 - **Date:** 2026-11-28
 - **Source:** [`docs/assessment-brief.md`](../assessment-brief.md), plus human decisions logged in
   [`docs/ai-collaboration.md`](../ai-collaboration.md) (Entry 2)
@@ -40,6 +41,7 @@ The request is rejected, with a specific error and no record created, when:
 - the customer, vehicle, service type, or dealership doesn't exist;
 - the vehicle doesn't belong to the named customer (A-6; a data-consistency check, not authorization);
 - the desired start is in the past;
+- the desired start is more than 6 months after the current time (A-12);
 - the interval `[start, start + duration)` falls outside the dealership's opening hours (A-8).
 
 ### FR-2 Check availability
@@ -97,6 +99,7 @@ Technician **T1** is qualified for *Oil Change* (60 min) and *Brake Service* (12
 | AC-10 | — | Request with unknown dealership / start in the past / vehicle of another customer | Rejected with a specific validation error | FR-1 |
 | AC-11 | — | Brake Service at 17:00 (would end 19:00) | Rejected: outside opening hours | FR-1, A-8 |
 | AC-12 | Appointment A confirmed | Fetch A by ID | Returns all associations and times | FR-5 |
+| AC-14 | Current time is T, where T plus 6 months falls within opening hours | Oil Change starting exactly 6 months after T; another 1 minute later | First confirmed; second rejected with a specific validation error | FR-1, A-12 |
 
 ## 5. Non-functional requirements
 
@@ -158,6 +161,7 @@ Key attributes, with no storage detail: Service type has a **standard duration**
 | A-9 | Times are stored in UTC; requests carry an explicit offset; each dealership has a time zone | confirmed | Time-handling bugs around hours and DST |
 | A-10 | Reference data (dealerships, bays, technicians, qualifications, service types, customers, vehicles) is seeded; there are no admin create/update operations | confirmed | Scope grows if management operations are needed |
 | A-11 | Customers and dealership staff both use the same booking operation; there are no roles, authorization, or authentication yet | confirmed | Adding auth later touches every endpoint |
+| A-12 | A booking may start at most 6 months after the current time, and a start exactly 6 months ahead is accepted. The limit is 6 calendar months added to the current instant in UTC: the same day of the month and time of day, or that month's last day when it is shorter (31 August + 6 months = 28 or 29 February). It is not counted in the dealership's local calendar. The limit is a fixed value, the same for every dealership, not configuration. Capacity C-13 uses it | 6 months and fixed: confirmed (human decision 2026-12-03, replacing 30 days the same day). Calendar months in UTC rather than a fixed number of days: open | A fixed 180 or 183 days, or the dealership's local calendar (needs its time zone), or a per-dealership value |
 
 ## 8. Scope
 

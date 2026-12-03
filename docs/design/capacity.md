@@ -1,7 +1,9 @@
 # Capacity Estimation — The Unified Service Scheduler
 
 - **Status:** Approved (2026-11-28). Amended 2026-12-02: C-11 and C-18 statuses settled by the
-  human after T9 verification; the estimates themselves are unchanged
+  human after T9 verification; the estimates themselves are unchanged. Amended
+  2026-12-03 (human-approved): C-13 set to 6 months and confirmed, because the horizon is now a
+  booking rule; the hot set in §2.5 recomputed
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md) (approved)
 
@@ -31,7 +33,7 @@ than the assessment demo.
 | C-10 | Peak-to-average factor | 5× | e.g. Monday-morning rush | open |
 | C-11 | Stored size per appointment, including indexes | 1 KB | ~250 B raw fields (7 IDs, 2 timestamps, status, idempotency key, audit times) × ~2 for indexes, rounded up | confirmed (human, 2026-12-02; test-results §9: 870 bytes per row measured, T9-04) |
 | C-12 | Appointment retention | 3 years | Set by the human (2026-11-28), replacing the original 7-year proposal | confirmed |
-| C-13 | Booking horizon (how far ahead people book) | 30 days | Common dealership practice | open |
+| C-13 | Booking horizon (how far ahead people book) | 6 months (originally 30 days) | Set by the human (2026-12-03), and enforced by FR-1 as requirements A-12 | confirmed (human decision 2026-12-03). The hot set below is now an upper bound: it assumes every day up to the horizon is booked to C-6 utilisation |
 | C-14 | Active customers per dealership; vehicles per customer | 2,000; 1.2 | Size of reference data (seeded per A-10) | open |
 | C-15 | Idempotency-key retention | 24 h | Long enough to cover client retries | rejected (2026-11-28): keys are stored only with confirmed appointments and kept as long as the appointment (architecture Q-1, Option A); their size is already in C-11 |
 | C-16 | Burst size: simultaneous booking requests for the same slot at one dealership | 50 | Set by the human (2026-11-28). E.g. customers booking online during a promotion, or the start-of-day rush | confirmed |
@@ -108,12 +110,16 @@ doesn't grow with the number of dealerships.
 |---|---|---|
 | Appointments per year | 50,000 × 312 operating days = 15.6 M records × 1 KB | **~16 GB/year** |
 | Appointments, 3-year retention | 16 GB × 3 | **~48 GB** |
-| Hot set (bookable horizon) | 50,000 × ~26 operating days in 30 days = 1.3 M × 1 KB | **~1.3 GB** |
+| Hot set (bookable horizon) | 50,000 × ~156 operating days in 6 months = 7.8 M × 1 KB. An upper bound: it assumes the whole horizon is booked to 75 % (with 30 days it was 1.3 M, ~1.3 GB) | **≤ ~7.8 GB** |
 | Reference data | 2 M customers + 2.4 M vehicles + bays, technicians, qualifications ≈ 4.5 M rows × ~500 B | **~2.2 GB** |
 | Idempotency keys | Stored on the confirmed appointment row; included in C-11's 1 KB | **no separate store** |
 
-The hot working set (future appointments plus reference data) is about **3.5 GB**, small enough
-to stay in memory on one modest server.
+The hot working set (future appointments plus reference data) is at most about **10 GB**
+(it was 3.5 GB with a 30-day horizon). That still fits one datastore node. Whether it all stays in
+memory depends on the server's RAM, which this estimate doesn't size. Each availability check reads
+only one dealership's appointments overlapping one interval (§2.4), so the check's cost doesn't grow
+with the horizon. The volume test was sized for the 30-day hot set (1.3 M rows, `test-results.md` §8) and wasn't
+repeated at 7.8 M: known limitation L-17.
 
 ### 2.6 Bandwidth
 About 31 peak RPS × ~2 KB (request + response) ≈ **64 KB/s ≈ 0.5 Mbit/s**. Negligible.

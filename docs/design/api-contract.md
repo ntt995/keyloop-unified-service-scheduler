@@ -2,7 +2,9 @@
 
 - **Status:** Accepted (2026-11-29), with four details added at approval (§1, §2.2, §5.1).
   Amended 2026-12-02: §4 names the insert deadlock beside the vehicle `23P01` (human-approved; ADR 0011).
-  Amended 2026-12-02: the `Retry-After` assumption settled by the human after T9 verification
+  Amended 2026-12-02: the `Retry-After` assumption settled by the human after T9 verification.
+  Amended 2026-12-03: the `START_TOO_FAR_AHEAD` rule (human-approved; requirements A-12) in §2.3,
+  §4, §5, §9 and §10
 - **Date:** 2026-11-29
 - **Depends on:** [`requirements.md`](requirements.md), [`architecture.md`](architecture.md),
   [`data-model.md`](data-model.md) (all approved)
@@ -87,6 +89,11 @@ Stage 3 rules and when each can be checked:
 - `VEHICLE_NOT_OWNED_BY_CUSTOMER`: only when the customer and the vehicle both exist.
 - `START_IN_PAST`: always. Rejected when `startAt` is earlier than the current time from the
   injectable clock; a start equal to "now" is accepted .
+- `START_TOO_FAR_AHEAD`: always. Rejected when `startAt` is later than the injectable clock's
+  current time plus 6 calendar months, counted in UTC (requirements A-12); a start exactly 6
+  months ahead is accepted. It never appears together with `START_IN_PAST`. Like every stage 3 rule, it doesn't
+  apply to a replay (stage 2): a confirmed booking is replayed even when its start is now beyond
+  the horizon, as it is if the clock reads earlier than when the booking was made.
 - `OUTSIDE_OPENING_HOURS`: only when the service type and the dealership both exist, because the
   end time and the opening hours depend on them (rule in data-model §9).
 
@@ -157,7 +164,7 @@ by the human (2026-11-29).
 | Missing or malformed field or header | arch §3.2 row 1 | `400` | `VALIDATION_FAILED` | `REQUIRED`, `INVALID_UUID`, `INVALID_DATE_TIME`, `START_NOT_WHOLE_MINUTE`, `UNKNOWN_PROPERTY`, `INVALID_JSON`, `INVALID_IDEMPOTENCY_KEY` |
 | Wrong `Content-Type` | §2.1  | `415` | `UNSUPPORTED_MEDIA_TYPE` | — |
 | Key used with a different request (replay lookup, under-lock check, or `23505`/`23P01` with the key stored by another request) | arch §3.2 rows 2 and 7; ADR 0007 rule 4 | `422` | `IDEMPOTENCY_KEY_REUSED` | `IDEMPOTENCY_KEY_REUSED` (field `Idempotency-Key`) |
-| Unknown reference; vehicle not the customer's; start in the past; outside opening hours | arch §3.2 rows 3–4 | `422` | `BOOKING_REJECTED` | `CUSTOMER_NOT_FOUND`, `VEHICLE_NOT_FOUND`, `VEHICLE_NOT_OWNED_BY_CUSTOMER`, `SERVICE_TYPE_NOT_FOUND`, `DEALERSHIP_NOT_FOUND`, `START_IN_PAST`, `OUTSIDE_OPENING_HOURS` |
+| Unknown reference; vehicle not the customer's; start in the past; start more than 6 months ahead; outside opening hours | arch §3.2 rows 3–4; requirements A-12 | `422` | `BOOKING_REJECTED` | `CUSTOMER_NOT_FOUND`, `VEHICLE_NOT_FOUND`, `VEHICLE_NOT_OWNED_BY_CUSTOMER`, `SERVICE_TYPE_NOT_FOUND`, `DEALERSHIP_NOT_FOUND`, `START_IN_PAST`, `START_TOO_FAR_AHEAD`, `OUTSIDE_OPENING_HOURS` |
 | No bay, no qualified technician, vehicle already booked (under the lock) | arch §3.2 row 5; FR-4 | `409` | `SLOT_UNAVAILABLE` | `NO_BAY_AVAILABLE`, `NO_QUALIFIED_TECHNICIAN_AVAILABLE`, `VEHICLE_ALREADY_BOOKED` |
 | `23P01` on the vehicle constraint, or `40P01` (deadlock) raised by the insert, key not stored (other dealership won, or is about to) | arch §3.2 row 6 and the deadlock row; ADR 0007 rule 4; ADR 0011 | `409` | `SLOT_UNAVAILABLE` | `VEHICLE_ALREADY_BOOKED` |
 | Lock timeout (`55P03`) | arch §3.2 "Lock"; ADR 0007 rule 4 | `503` + `Retry-After: 1` | `BUSY` | — |
@@ -227,7 +234,7 @@ be added without breaking clients.
 | `INVALID_JSON` | none |
 | `CUSTOMER_NOT_FOUND` / `VEHICLE_NOT_FOUND` / `SERVICE_TYPE_NOT_FOUND` / `DEALERSHIP_NOT_FOUND` | `customerId` / `vehicleId` / `serviceTypeId` / `dealershipId` |
 | `VEHICLE_NOT_OWNED_BY_CUSTOMER`, `VEHICLE_ALREADY_BOOKED` | `vehicleId` |
-| `START_IN_PAST`, `OUTSIDE_OPENING_HOURS` | `startAt` |
+| `START_IN_PAST`, `START_TOO_FAR_AHEAD`, `OUTSIDE_OPENING_HOURS` | `startAt` |
 | `NO_BAY_AVAILABLE`, `NO_QUALIFIED_TECHNICIAN_AVAILABLE` | none (they're about the slot, not one field) |
 
 Entries are sorted by code, in catalogue order (§5.2). Entries with the same code are then sorted
@@ -252,7 +259,8 @@ Entry codes (`errors[].code`), in the order they're listed:
 - `400`: `INVALID_JSON`, `UNKNOWN_PROPERTY`, `REQUIRED`, `INVALID_UUID`, `INVALID_DATE_TIME`,
   `START_NOT_WHOLE_MINUTE`, `INVALID_IDEMPOTENCY_KEY`.
 - `422 BOOKING_REJECTED`: `CUSTOMER_NOT_FOUND`, `VEHICLE_NOT_FOUND`, `VEHICLE_NOT_OWNED_BY_CUSTOMER`,
-  `SERVICE_TYPE_NOT_FOUND`, `DEALERSHIP_NOT_FOUND`, `START_IN_PAST`, `OUTSIDE_OPENING_HOURS`.
+  `SERVICE_TYPE_NOT_FOUND`, `DEALERSHIP_NOT_FOUND`, `START_IN_PAST`, `START_TOO_FAR_AHEAD`,
+  `OUTSIDE_OPENING_HOURS`.
 - `409`: `NO_BAY_AVAILABLE`, `NO_QUALIFIED_TECHNICIAN_AVAILABLE`, `VEHICLE_ALREADY_BOOKED`. These
   are the FR-4 codes, now fixed.
 
@@ -347,6 +355,7 @@ With the seed setup (data-model §8):
 | AC-11 | `422 BOOKING_REJECTED`, `errors` = [`OUTSIDE_OPENING_HOURS`] |
 | AC-12 | `200`, Appointment (§3.2) matching the `201` body |
 | AC-13 | `409 SLOT_UNAVAILABLE` [`NO_BAY_AVAILABLE`] again; no row; the key isn't stored |
+| AC-14 | `201` for the start exactly 6 months ahead; `422 BOOKING_REJECTED`, `errors` = [`START_TOO_FAR_AHEAD`, field `startAt`] one minute later |
 
 ## 10. Tests this contract adds to Phase 4
 
@@ -367,6 +376,11 @@ item 5. This contract doesn't depend on either. It adds:
   `+01:00` / `Z` variant returns the original `201`.
 - **Start equal to now:** with the injectable clock at exactly `startAt`, the booking is not
   rejected as `START_IN_PAST`.
+- **Start exactly 6 months ahead:** with the injectable clock 6 months before `startAt`, the
+  booking is not rejected as `START_TOO_FAR_AHEAD`; one minute later, it is. A replay of a
+  confirmed booking with the clock set earlier, so its start is beyond the horizon, is still `201`. Month ends: with the clock at
+  31 August, a start on 28 February (29 in a leap year) at the same time is accepted and 1 March is
+  rejected.
 - **No leaks (NFR-6):** for every error response, the body contains no SQL keywords, constraint
   names (`_no_overlap`, `_fk`, `_uq`, `_ck`), exception type names or stack frames; `traceId`
   is present.
@@ -400,7 +414,7 @@ item 5. This contract doesn't depend on either. It adds:
 
 ### Verification
 - Traced: every row of `architecture.md` §3.2, every row of ADR 0007 rule 4's mapping, and the
-  data-model §6 rows to exactly one line of §4; every AC-1 to AC-13 to an expected response (§9).
+  data-model §6 rows to exactly one line of §4; every AC-1 to AC-13 to an expected response (§9); AC-14 added 2026-12-03.
 - Ran (2026-11-29), fingerprint vectors computed two independent ways:
   - shell: `printf '%s' "<canonical string>" | shasum -a 256` gave vector 1 `e4c0b2ca…581e` and
     vector 3 `b0865242…c516`, with 187 canonical bytes (recomputed 2026-11-29 after the layout tag

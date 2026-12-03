@@ -194,8 +194,9 @@ public sealed class BookingService(
             TechnicianId = appointment.Technician.Id,
         };
 
-    // The contract sets no upper limit on startAt, so the end may not fit in a DateTime. In that
-    // case BookingRules rejects the request without needing an interval.
+    // A start beyond the 6-month horizon is still parsed and judged by every stage 3 rule, so near
+    // year 9999 the end may not fit in a DateTime. BookingRules then rejects the request without
+    // needing an interval.
     private static bool EndFits(DateTimeOffset startAt, int durationMinutes) =>
         startAt.UtcDateTime <= DateTime.MaxValue.AddMinutes(-durationMinutes);
 }

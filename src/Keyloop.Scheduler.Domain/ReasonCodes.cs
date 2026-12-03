@@ -12,6 +12,7 @@ public static class ReasonCodes
         BookingRuleCode.ServiceTypeNotFound => "SERVICE_TYPE_NOT_FOUND",
         BookingRuleCode.DealershipNotFound => "DEALERSHIP_NOT_FOUND",
         BookingRuleCode.StartInPast => "START_IN_PAST",
+        BookingRuleCode.StartTooFarAhead => "START_TOO_FAR_AHEAD",
         BookingRuleCode.OutsideOpeningHours => "OUTSIDE_OPENING_HOURS",
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, message: null),
     };

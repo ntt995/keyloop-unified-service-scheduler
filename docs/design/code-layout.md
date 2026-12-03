@@ -1,7 +1,8 @@
 # Detailed Design: Code Layout and Interfaces
 
 - **Status:** Accepted (2026-11-29). Amended 2026-12-02: `InsertErrorMapper` and `InsertErrorKind`
-  rows (human-approved; ADR 0011)
+  rows (human-approved; ADR 0011). Amended 2026-12-03:
+  `BookingRuleCode.StartTooFarAhead` and `BookingRules.BookingHorizonMonths` (human-approved; requirements A-12)
 - **Date:** 2026-11-29
 - **Depends on:** [`architecture.md`](architecture.md), [`data-model.md`](data-model.md),
   [`api-contract.md`](api-contract.md); ADR [0001](../adr/0001-single-deployable-modular-monolith.md),
@@ -149,9 +150,9 @@ it's marked as an interface or a static class.
 | `ServiceInterval` | `readonly record struct ServiceInterval(DateTime StartUtc, DateTime EndUtc)`; `static ServiceInterval From(DateTimeOffset startAt, int durationMinutes)`; `bool Overlaps(ServiceInterval other)` | Half-open `[start, end)`. Both values are `DateTimeKind.Utc`. End = start + duration in UTC (I-5) |
 | `OpeningHours` | `record OpeningHours(int IsoDayOfWeek, TimeOnly OpensAt, TimeOnly ClosesAt)` | One row from `dealership_opening_hours` |
 | `OpeningHoursRule` | `static int LocalIsoDayOfWeek(DateTime startUtc, TimeZoneInfo zone)`; `static bool IsWithin(ServiceInterval interval, TimeZoneInfo zone, OpeningHours? dayWindow)` | data-model §9. `dayWindow == null` means closed. A window for any day but the local start day throws `ArgumentException` |
-| `BookingRuleCode` | `enum { CustomerNotFound, VehicleNotFound, VehicleNotOwnedByCustomer, ServiceTypeNotFound, DealershipNotFound, StartInPast, OutsideOpeningHours }` | Declared in contract §5.2 catalogue order |
+| `BookingRuleCode` | `enum { CustomerNotFound, VehicleNotFound, VehicleNotOwnedByCustomer, ServiceTypeNotFound, DealershipNotFound, StartInPast, StartTooFarAhead, OutsideOpeningHours }` | Declared in contract §5.2 catalogue order |
 | `BookingRuleInputs` | `record BookingRuleInputs(bool CustomerExists, bool VehicleExists, bool VehicleOwnedByCustomer, int? DurationMinutes, TimeZoneInfo? DealershipZone, OpeningHours? DayWindow, DateTimeOffset StartAt)` | `null` duration means unknown service type; `null` zone means unknown dealership |
-| `BookingRules` | `static IReadOnlyList<BookingRuleCode> Evaluate(BookingRuleInputs inputs, DateTimeOffset now)` | Stage 3 (contract §2.3): every rule that can be checked, in enum order. Empty means pass |
+| `BookingRules` | `static IReadOnlyList<BookingRuleCode> Evaluate(BookingRuleInputs inputs, DateTimeOffset now)` | Stage 3 (contract §2.3): every rule that can be checked, in enum order. Empty means pass. The horizon is the constant `BookingHorizonMonths` (6), applied as `now.ToUniversalTime().AddMonths(6)` (requirements A-12) |
 | `Resource` | `record Resource(Guid Id, string Code)` | A bay or a technician |
 | `BusyAppointment` | `record BusyAppointment(Guid ServiceBayId, Guid TechnicianId, Guid VehicleId)` | One row of statement 8 |
 | `AvailabilityReason` | `enum { NoBayAvailable, NoQualifiedTechnicianAvailable, VehicleAlreadyBooked }` | Catalogue order |
