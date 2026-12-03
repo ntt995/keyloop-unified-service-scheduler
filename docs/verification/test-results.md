@@ -531,7 +531,9 @@ Docker Desktop, .NET SDK from `global.json`, Debug.
   `201`, `201` with the same `id`, `409 [VEHICLE_ALREADY_BOOKED]`. The `DAY` line in `zsh -f -i`
   (macOS's default interactive shell) → `2026-12-07`; in `debian:stable-slim` with GNU `date` →
   `2026-12-07`.
+- Ran: `CLEAN_CLONE_API_PORT=18080 ./scripts/clean-clone-check.sh` on commit `b77f472` (8080 was
+  taken on the host) → `booking: 201` for `2026-12-07T09:00:00Z`, `CLEAN CLONE CHECK PASSED`; the
+  stack was removed.
 - Not verified: the volume tests at the 6-month hot set (known limitation L-17); the README
-  commands and `clean-clone-check.sh` on an actual Monday; `clean-clone-check.sh` itself, which
-  checks the committed HEAD and so needs this change committed first. After the review, the
-  Postman pre-request comments changed (comments only) and the collection wasn't re-run.
+  commands and `clean-clone-check.sh` on an actual Monday. After the review, the Postman
+  pre-request comments changed (comments only) and the collection wasn't re-run.
