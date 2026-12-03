@@ -146,8 +146,9 @@ public class BookingOrderTests
     }
 
     [Fact]
-    // Not in the ticket: the contract sets no upper limit on startAt, and this end doesn't fit in a
-    // DateTime. BookingRules already rejects it, so the service mustn't fail while computing it.
+    // Not in the ticket: this end doesn't fit in a DateTime. Stage 3 lists every rule it can check, so
+    // the start reaches the opening-hours rule even though it is past the horizon (requirements A-12).
+    // BookingRules already rejects it, so the service mustn't fail while computing it.
     public async Task Create__EndBeyondTheLastRepresentableTime__RejectedNotThrown()
     {
         var harness = new BookingHarness();
@@ -155,7 +156,7 @@ public class BookingOrderTests
         var outcome = await harness.CreateAsync(TestBookings.Command("9999-12-31T23:30:00Z"));
 
         var rejected = Assert.IsType<BookingOutcome.Rejected>(outcome);
-        Assert.Equal([BookingRuleCode.OutsideOpeningHours], rejected.Rules);
+        Assert.Equal([BookingRuleCode.StartTooFarAhead, BookingRuleCode.OutsideOpeningHours], rejected.Rules);
         Assert.Empty(harness.ReferenceData.OpeningHoursCalls);
     }
 

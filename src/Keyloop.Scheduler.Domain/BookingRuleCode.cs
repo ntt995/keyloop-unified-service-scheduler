@@ -9,5 +9,6 @@ public enum BookingRuleCode
     ServiceTypeNotFound,
     DealershipNotFound,
     StartInPast,
+    StartTooFarAhead,
     OutsideOpeningHours,
 }

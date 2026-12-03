@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the Postman collection against a running stack with Newman (ADR 0010). It is an optional
-# smoke test, not part of verify.sh. It doesn't start or remove containers.
+# smoke test, not part of verify.sh. It doesn't start or remove containers. It books fixed dates
+# within the 6-month booking limit, so it needs a fresh database each run (tests/api/README.md):
 #
-#   docker compose up -d --build
+#   docker compose down -v && docker compose up -d --build
 #   ./scripts/api-smoke.sh                              API on http://localhost:8080
 #   BASE_URL=http://localhost:9090 ./scripts/api-smoke.sh
 #   API_WAIT_SECONDS=120 ./scripts/api-smoke.sh         wait longer for the API (default 60)

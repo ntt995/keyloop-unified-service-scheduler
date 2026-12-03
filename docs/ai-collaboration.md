@@ -1196,3 +1196,32 @@ template placeholder). Mermaid diagrams were not rendered.
   accepted), and capacity's "revisit when a turn takes more than about 10 ms" trigger: Release
   measured 0.6–3.8 ms, the slowest Debug burst 10.7–11.9 ms.
 - **Verified:** `scripts/verify.sh` exit 0 at the end (565 tests: 562 passed, 3 skipped).
+
+### Entry 34 — Booking horizon: 6 months (requirements A-12, ADR 0012)
+
+- **2026-12-03 · Claude Code (Claude Opus 5.5).** The human noticed the README's example booked a date
+  in 2030 and asked to limit bookings to 30 days ahead. Before any change, the AI pointed out what
+  that touches (approved FR-1 and contract, a new error code, test clocks, the Postman collection's
+  far-future dates) and asked four questions. The human chose: a rolling limit from the injectable
+  clock, a fixed constant, Postman dates at fixed offsets with a fresh database per run, and
+  design docs first.
+- **Changed mind:** after the 30-day amendments were drafted, the human set the limit to **6
+  months**. The AI chose calendar months counted in UTC (`AddMonths(6)`) over a fixed 180 or 183
+  days, and recorded that choice as an open assumption in A-12. It also recomputed the capacity hot
+  set (up to ~7.8 M rows, ~10 GB with reference data).
+- **Human decisions:** approved the amendments (requirements FR-1, AC-14, A-12; capacity C-13
+  confirmed; contract `START_TOO_FAR_AHEAD`; architecture §3.2; code-layout). Listed the volume
+  test, sized for 30 days, as part of known limitation L-17 instead of re-running it. Accepted
+  ADR 0012, which supersedes ADR 0010 decision 6. Asked to commit only this change, not the
+  uncommitted system-design work (Entries 32–33).
+- **Independent review** (fresh subagent, diff and requirements only): code and tests correct;
+  request changes. Taken: the README's `DAY` line had a trailing `#` comment that interactive zsh
+  doesn't treat as a comment, so `DAY` came out empty (reproduced, fixed); the Postman change
+  contradicted accepted ADR 0010 without a superseding ADR (ADR 0012 drafted, then accepted);
+  rerun collisions span about 11 weeks, not one; a stale "no upper limit" comment in
+  `BookingService`; contract replay wording; P-11 and the AC traceability line.
+- **Verified:** `scripts/verify.sh` exit 0 (577 tests: 574 passed, 3 skipped). `api-smoke.sh` on
+  a separate Compose project with a new volume: 104 assertions, 0 failed; a rerun on the same
+  database: 49 failed, as ADR 0012 states. README commands: `201`, replay `201` with the same `id`,
+  `409`. Details in test-results §11.
+

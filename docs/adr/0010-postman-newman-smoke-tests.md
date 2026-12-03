@@ -1,6 +1,6 @@
 # 0010. API smoke tests against the Compose stack: a Postman collection, run with Newman
 
-- **Status:** Accepted (2026-11-30)
+- **Status:** Accepted (2026-11-30); decision 6 superseded by [0012](0012-smoke-test-dates-within-booking-horizon.md) (2026-12-03)
 - **Date:** 2026-11-30
 - **Deciders:** human; proposed by AI. The human chose "Postman + Newman" in planning
   (2026-11-30), **before** the dependency audit below was run

@@ -60,6 +60,8 @@ internal static class BookingResults
         BookingRuleCode.ServiceTypeNotFound => ("serviceTypeId", "The service type does not exist."),
         BookingRuleCode.DealershipNotFound => ("dealershipId", "The dealership does not exist."),
         BookingRuleCode.StartInPast => ("startAt", "The start time is in the past."),
+        BookingRuleCode.StartTooFarAhead =>
+            ("startAt", $"The start time is more than {BookingRules.BookingHorizonMonths} months ahead."),
         BookingRuleCode.OutsideOpeningHours =>
             ("startAt", "The service does not fit within the dealership's opening hours."),
         _ => throw new UnreachableException($"Unknown booking rule: {rule}"),

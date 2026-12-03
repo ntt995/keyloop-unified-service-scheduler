@@ -1,6 +1,6 @@
 # High-Level Design — The Unified Service Scheduler
 
-- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance; amended 2026-11-29: Q-2 marked resolved (data-model §10.4); amended 2026-12-02: §3.2 gains the insert-deadlock row (human-approved; ADR 0011); amended 2026-12-02: assumption statuses settled by the human after T9 verification
+- **Status:** Approved (2026-11-28); amended 2026-11-28: §3.2 insert rows cover a request that breaks both the key and vehicle constraints (human-approved; ADR 0007 rule 4); ADR 0007 added to the decision table and §8 deployment view (migrator job) after its acceptance; amended 2026-11-29: Q-2 marked resolved (data-model §10.4); amended 2026-12-02: §3.2 gains the insert-deadlock row (human-approved; ADR 0011); amended 2026-12-02: assumption statuses settled by the human after T9 verification; amended 2026-12-03: §3.2 business rules include the 6-month horizon (human-approved; requirements A-12)
 - **Date:** 2026-11-28
 - **Depends on:** [`requirements.md`](requirements.md) (approved), [`capacity.md`](capacity.md) (approved)
 - **Decisions:** each significant choice is an ADR (all `Accepted` 2026-11-28). This document links to them
@@ -156,7 +156,7 @@ preference.
 | Validate shape | Missing or malformed field | Validation error listing the fields | Nothing |
 | Replay lookup or under-lock key check | K already used with a different request payload | Key-reuse error | Nothing |
 | Load reference data | Unknown customer, vehicle, service type or dealership; vehicle not owned by customer | Specific validation error (FR-1, AC-10) | Nothing |
-| Business rules (new bookings only; replays never reach this step) | Start in the past; interval outside opening hours | Specific validation error (AC-10, AC-11) | Nothing |
+| Business rules (new bookings only; replays never reach this step) | Start in the past or more than 6 months ahead; interval outside opening hours | Specific validation error (AC-10, AC-11, AC-14) | Nothing |
 | Pick | No free bay, no free qualified technician, or the vehicle already booked | Rejection listing **every** failed constraint (FR-4) | Nothing |
 | Insert | Exclusion constraint violated on the vehicle, and K is **not** stored: another booking for the same vehicle at a *different* dealership committed first (ADR 0005) | Rejection `VEHICLE_ALREADY_BOOKED` | Nothing (transaction rolled back) |
 | Insert | Unique-key violation on K, or a vehicle exclusion violation, where K is **already stored** by another request: the same key was used at a different dealership, which committed first. One insert can break both constraints, and PostgreSQL reports only one, so the outcome is decided by looking up K again after rollback ([ADR 0007](../adr/0007-data-access-dapper-dbup-migration-job.md) rule 4) | Key-reuse error (key outcomes take precedence, following the booking order) | Nothing (transaction rolled back) |

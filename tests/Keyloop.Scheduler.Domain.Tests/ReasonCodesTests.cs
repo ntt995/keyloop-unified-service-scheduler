@@ -14,6 +14,7 @@ public class ReasonCodesTests
     [InlineData(BookingRuleCode.ServiceTypeNotFound, "SERVICE_TYPE_NOT_FOUND")]
     [InlineData(BookingRuleCode.DealershipNotFound, "DEALERSHIP_NOT_FOUND")]
     [InlineData(BookingRuleCode.StartInPast, "START_IN_PAST")]
+    [InlineData(BookingRuleCode.StartTooFarAhead, "START_TOO_FAR_AHEAD")]
     [InlineData(BookingRuleCode.OutsideOpeningHours, "OUTSIDE_OPENING_HOURS")]
     public void ToCode__BookingRuleCode__ReturnsTheContractCode(BookingRuleCode code, string expected)
     {
