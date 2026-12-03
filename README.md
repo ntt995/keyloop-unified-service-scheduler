@@ -231,6 +231,7 @@ What each project may reference and the main interfaces are in
 | [`data-model.md`](docs/design/data-model.md) | Schema, constraints, the booking transaction, roles |
 | [`api-contract.md`](docs/design/api-contract.md) | Endpoints, statuses, error codes, idempotency |
 | [`code-layout.md`](docs/design/code-layout.md) | Projects and interfaces |
+| [`system-design.pdf`](docs/design/system-design.pdf) | A 7-page summary for reading, exported on 2026-12-03 from the documents above. It is a snapshot, not a source: where it differs from them or from the ADRs, they win. Known gap: its business-rule row leaves out the 6-month horizon (`START_TOO_FAR_AHEAD`, [`api-contract.md`](docs/design/api-contract.md) §2.3) |
 | [`docs/adr/`](docs/adr/README.md) | Architecture decisions, 0001–0012 |
 | [`docs/plan/`](docs/plan/README.md) | Implementation tickets T0–T9 |
 | [`docs/verification/`](docs/verification/test-results.md) | Test results and [known limitations](docs/verification/known-limitations.md) |
