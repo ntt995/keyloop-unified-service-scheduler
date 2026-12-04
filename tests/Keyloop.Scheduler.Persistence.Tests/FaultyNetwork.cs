@@ -93,9 +93,11 @@ internal sealed class FaultyNetwork : IAsyncDisposable
                 _relays.Add(RelayAsync(client));
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception e) when (_stop.IsCancellationRequested
+            && e is OperationCanceledException or InvalidOperationException)
         {
-            // Disposed.
+            // Disposed. If the loop was between accepts when the listener stopped, the next accept
+            // fails with "Not listening" rather than the cancellation.
         }
     }
 
@@ -104,7 +106,15 @@ internal sealed class FaultyNetwork : IAsyncDisposable
         using var ended = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         using var fromClient = client;
         using var toServer = new TcpClient();
-        await toServer.ConnectAsync(_server.Host!, _server.Port, ended.Token);
+        try
+        {
+            await toServer.ConnectAsync(_server.Host!, _server.Port, ended.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // Disposed while still connecting.
+            return;
+        }
 
         var replies = toServer.GetStream().CopyToAsync(fromClient.GetStream(), ended.Token);
         var requests = ForwardRequestsAsync(fromClient.GetStream(), toServer.GetStream(), ended.Token);
