@@ -1225,3 +1225,27 @@ template placeholder). Mermaid diagrams were not rendered.
   database: 49 failed, as ADR 0012 states. README commands: `201`, replay `201` with the same `id`,
   `409`. Details in test-results §11.
 
+
+### Entry 35 — Intermittent CI failure: `FaultyNetwork` disposal races
+
+- **2026-12-04 · Claude Code (Claude Opus 5.5).** The human asked about a failed check on PR #16,
+  which changes only the README, docs and images. The failing test,
+  `BookingLoggingFailureTests.Execute__FailedLookupAfterAConflictAndLoggerThrows__StillThrowsTheConflict`,
+  threw `InvalidOperationException: Not listening` from the test relay `FaultyNetwork`.
+  `DisposeAsync` cancels and then stops the listener. If the accept loop is between accepts at
+  that moment, its next accept hits the stopped listener, and only `OperationCanceledException`
+  was caught. This test is the most exposed because `thenRefuseConnections` keeps the loop
+  accepting while Npgsql retries. The new stress test also exposed a second race: a relay cancelled
+  while connecting to PostgreSQL. Both now count as disposal only once `_stop` is cancelled, so
+  real failures still surface. The fix is on its own branch, because the README PR didn't cause
+  the failure.
+- **Test:** `FaultyNetworkTests` (Unit, no database) disposes 500 relays while connections keep
+  arriving. It is probabilistic. A first version without pacing ran macOS out of ephemeral ports.
+  The test was paced instead of having the relay swallow real connect errors.
+- **Independent review** (fresh subagent, diff and failure only): approve with changes. Taken:
+  the stress test leaked its connect loop when disposal threw (now cancelled and awaited in
+  `finally`); the accept filter listed redundant exception types (`ObjectDisposedException` is an
+  `InvalidOperationException`; `SocketException` was never seen) and is trimmed.
+- **Verified:** without the fix, the new test failed 7 of 8 runs (the reviewer saw 18 of 20); with
+  it, 15 of 15 passed. `scripts/verify.sh` exit 0 (578 tests: 575 passed, 3 skipped). Not yet run
+  in CI.
