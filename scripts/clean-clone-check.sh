@@ -19,8 +19,8 @@ WAIT_SECONDS="${CLEAN_CLONE_WAIT_SECONDS:-120}"
 PROJECT="clean-clone-check-$$"
 
 # The README's example booking: C1's vehicle V1, an Oil Change at D1, 09:00 UTC next Monday, which is
-# inside the 6-month booking limit and D1's hours. Its date is worked out as the README does it
-# (BSD date on macOS, then GNU date). The seed data's IDs are fixed (data-model §8).
+# inside the 6-month booking limit and D1's hours. The date needs BSD date on macOS and
+# GNU date elsewhere. The seed data's IDs are fixed (data-model §8).
 DAY="$(date -u -v+1d -v+mon +%F 2>/dev/null || date -u -d 'next monday' +%F)"
 EXAMPLE_BOOKING="{
   \"customerId\": \"00000000-0000-7000-8000-000000000c01\",
