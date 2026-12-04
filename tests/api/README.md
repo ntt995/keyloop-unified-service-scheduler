@@ -32,8 +32,9 @@ vulnerabilities, so run only this repo's collection with it.
 3. Run the **whole collection, in order**, with the Collection Runner. A single folder also works.
    A single request often doesn't, because it relies on the requests before it.
 
-These steps haven't been tried in the Postman app yet; only the Newman run has. Whether the app
-needs you to sign in to import and run the files isn't verified either.
+Steps 1 and 2 were tried in Postman's web version (2026-12-04), which needs a sign-in. The run in
+step 3 couldn't reach `localhost` there without Postman's separate Desktop Agent. The desktop app
+hasn't been tried yet, so only the Newman run is known to pass.
 
 **If the API doesn't answer,** check `docker compose ps -a` and `docker compose logs api`. If its
 startup failed, for example because the database was unreachable, the container has exited.
@@ -88,7 +89,7 @@ Not covered: `503 BUSY`, `500`, durability across a restart, and latency (T8 and
 Bookings must start within 6 months (requirements A-12), so the dates can't be spread far apart.
 Each folder books fixed Mondays 1 to 11 weeks after the coming one. A later run on the same
 database books some of the same slots, the same week or up to about 11 weeks later, and fails.
-On a Monday, the README's example uses the same slot as week01 too. The bookings stay (the API has no cancellation). **Start each
+The bookings stay (the API has no cancellation). **Start each
 run on a fresh database:**
 
 ```bash
